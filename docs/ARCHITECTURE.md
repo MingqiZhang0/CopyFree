@@ -102,3 +102,12 @@ markers. Unresolved computed pseudo-element expressions retain a CSS
 dictionary reference and an audit event. Their rendered glyphs and rectangles
 remain unknown. Oversized expressions abort capture before storage. Both
 changes fit the v4 format. Existing v2/v3/v4 records retain their evidence.
+
+## P1-C public-preview quotation
+
+Within the existing Douban hostname scope, a paragraph with both the
+`paragraph` and `quote` class tokens is classified as a quotation before
+typography scoring and after explicit heading and blockquote handling.
+The block records the reader-class inference with medium confidence.
+The captured text, source attributes and content tree continue through
+session v4 unchanged. The existing EPUB quote renderer emits a blockquote.

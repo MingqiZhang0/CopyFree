@@ -69,3 +69,11 @@ checks remain open.
 ## Rules for changing the plan
 
 Keep existing scope locked unless the user explicitly approves a change. Work in integrated, testable milestones, not endless research, oversized rewrites or short cosmetic patches. Problems found in P0 may change ordering; document reason, regression case, and acceptance conditions in the PR.
+
+### P1-C public-preview findings
+
+The first public Douban preview reproduced a quotation promoted to a heading.
+The targeted correction and Chromium reproduction are documented in
+[the test matrix](TEST_MATRIX.md). Keep child frames disabled pending reliable
+top-viewport mapping. Counter recovery, long-session profiling, authenticated
+reader, real extension popup, and manual pagination comparisons remain open.

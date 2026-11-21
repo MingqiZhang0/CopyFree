@@ -519,6 +519,8 @@ function captureStructuredPage(mode) {
     if(tag(el)==='pre')return {kind:'pre',classification:{method:'explicit-dom',confidence:'high',signals:['pre']}};
     if(tag(el)==='li')return {kind:'list-item',classification:{method:'explicit-dom',confidence:'high',signals:['li']}};
     if(context.quote||tag(el)==='blockquote')return {kind:'quote',classification:{method:'explicit-dom',confidence:'high',signals:['blockquote']}};
+    if(reader&&tag(el)==='p'&&el.classList.contains('paragraph')&&el.classList.contains('quote'))
+      return {kind:'quote',classification:{method:'inferred-reader-class',confidence:'medium',signals:['douban-quote-class']}};
     const st=dominantFont(el),container=visual(el), ratio=(st.fontSizePx||base)/base;
     let score=0;const signals=[];
     if(ratio>=1.16){score+=2;signals.push('relative-font-size:'+round(ratio));}

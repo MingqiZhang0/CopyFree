@@ -183,3 +183,37 @@ Do not retroactively mark missing checks as passed. A regression suite that only
   literal counter expression stays out of captured text.
 - `resilience.test.cjs` checks that repeat and gap evidence is saved without
   confirmation and a failed append still rolls back.
+
+## P1-C real-browser observation and regression
+
+On 2026-11-21, Playwright Chromium 156.0.8078.4 on Windows 11 build 26300,
+using a fresh unauthenticated context at 1280 × 900 and device scale 1,
+opened the [Douban public catalog entry](https://read.douban.com/ebook/154591703/)
+and its [first preview entry](https://read.douban.com/reader/ebook/154591703/toc/1/).
+The preview returned HTTP 200 and displayed preliminary reading content.
+Wait for `.curr-page p.quote` after DOMContentLoaded, then run
+`captureStructuredPage('screen-strict')` in the current document.
+Compare text equality in memory and record only structural facts.
+
+- Three ordinary `div.page` boxes used top-level DOM. No iframe or canvas
+  appeared. The boxes began at x = −401, 293 and 987 CSS px. All had
+  `display:block`. The middle 694 × 900 box carried `curr-page` and
+  was the only selected root. The capture reported no page number.
+- A visible `h3` used 14 px. A `p.paragraph.center.quote` used 16 px,
+  32 px line height, weight 400 and centered alignment. The preview
+  produced four blocks. At e17197a, the quote scored as a heading from
+  relative size 1.2 and centering. After the fix, the same capture's block
+  order is heading, paragraph, quote, paragraph. Raw text compared equal
+  in memory and the source class persisted. No original text or runtime
+  snapshots were retained.
+- Gutenberg returned HTTP 503 and the Wikisource auxiliary sample timed out.
+  These outcomes provided no auxiliary reading evidence. Manual pagination,
+  login-only content, and extension installation and export on the real
+  page were outside this validation. The real-page check executes the
+  production capture function in Chromium.
+- The synthetic regression in `browser_reader_pagination.py` reproduces
+  the same score and heading misclassification with e17197a. Run it with
+  `python tests/browser_reader_pagination.py`. The fixed version checks
+  exact text order, v4 content-tree round-trip, stitched TXT text, EPUB
+  blockquote semantics and absence from EPUB navigation. The full suite
+  also checks ZIP/XML and can run official EPUBCheck on this fixture.

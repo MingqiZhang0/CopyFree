@@ -1,7 +1,11 @@
 """Synthetic reader-specific capture with cropped paragraph and hidden noncurrent pages."""
+import json
+import subprocess
 from pathlib import Path
+from zipfile import ZipFile
+from xml.etree import ElementTree
 from playwright.sync_api import sync_playwright
-from browser_support import launch_chromium
+from browser_support import artifacts, launch_chromium
 root=Path(__file__).resolve().parents[1]
 src=(root/'capture-structure.js').read_text(encoding='utf-8')
 reader_line=next(x for x in src.splitlines() if 'const reader = ' in x)
@@ -47,5 +51,41 @@ with sync_playwright() as pw:
  assert '未包裹的可见文本' in r['text'] and '以及内联链接' in r['text'],r
  assert any(e['code']=='opaque-custom-element' for e in r['audit']['events']),r['audit']
  assert '封闭 Shadow DOM' not in r['text']
+ # Public preview shape: a small explicit heading followed by a centered
+ # quote whose font is larger than the page's typography baseline.
+ p.set_content("""
+ <style>h3{font:14px serif}p{font:13.333px serif}.quote{font-size:16px;text-align:center;line-height:32px}</style>
+ <div class="page curr-page"><h3>Preview heading</h3>
+ <p>Ordinary paragraph supplying the page typography baseline.</p>
+ <p class="paragraph center quote">A short quotation</p></div>
+ """)
+ p.add_script_tag(content=src)
+ preview=p.evaluate("captureStructuredPage('screen-strict')")
+ assert [block['text'] for block in preview['blocks']]==[
+     'Preview heading', 'Ordinary paragraph supplying the page typography baseline.', 'A short quotation'
+ ]
+ assert [block['kind'] for block in preview['blocks']]==['heading','paragraph','quote'], [
+     block['classification'] for block in preview['blocks']
+ ]
  b.close()
-print('PASS: current page boundary, page IDs, clipped text, loose text, display:contents and explicit closed-shadow uncertainty')
+output=artifacts/'copyfree_preview_quote.epub'
+subprocess.run(['node','-e',r"""
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const backup = require('./session-backup.js');
+const stitch = require('./stitch.js');
+const epub = require('./epub.js');
+const page = {...JSON.parse(fs.readFileSync(0, 'utf8')), createdAt: 1};
+const restored = backup.importJSON(backup.exportJSON({version: 4, pages: [page]}, 'preview')).session;
+assert.deepEqual(restored.pages[0].blocks.map(b => b.contentTree), page.blocks.map(b => b.contentTree));
+const merged = stitch.merge(restored.pages);
+assert.equal(merged.text, page.blocks.map(b => b.text).join('\n'));
+fs.writeFileSync(process.argv[1], epub.build(merged.blocks, {title: 'Preview fixture'}).bytes);
+""",str(output)], input=json.dumps(preview), encoding='utf-8', cwd=root, check=True)
+with ZipFile(output) as archive:
+ doc=ElementTree.fromstring(archive.read('OEBPS/chapter-001.xhtml'))
+ nav=ElementTree.fromstring(archive.read('OEBPS/nav.xhtml'))
+ ns={'x':'http://www.w3.org/1999/xhtml'}
+ assert [''.join(e.itertext()) for e in doc.findall('.//x:blockquote/x:p',ns)]==['A short quotation']
+ assert all('A short quotation' not in ''.join(e.itertext()) for e in nav.findall('.//x:a',ns))
+print('PASS: current page boundary, page IDs, clipped text, loose text, display:contents and explicit closed-shadow uncertainty, public-preview quote and EPUB navigation')
