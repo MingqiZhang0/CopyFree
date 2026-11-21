@@ -1,8 +1,9 @@
 """Synthetic reader-specific capture with cropped paragraph and hidden noncurrent pages."""
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from browser_support import launch_chromium
 root=Path(__file__).resolve().parents[1]
-src=(root/'capture-structure.js').read_text()
+src=(root/'capture-structure.js').read_text(encoding='utf-8')
 reader_line=next(x for x in src.splitlines() if 'const reader = ' in x)
 src=src.replace(reader_line,'  const reader = true;')
 fixture=r'''<!doctype html><html><head><style>
@@ -20,7 +21,7 @@ body{margin:0}.page{width:440px;margin:0 auto;padding:16px;overflow:hidden;heigh
 <div class="page old-page"><p class="paragraph">下一页也不应该被预先读取</p></div>
 </body></html>'''
 with sync_playwright() as pw:
- b=pw.chromium.launch(headless=True,executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+ b=launch_chromium(pw)
  p=b.new_page(viewport={'width':900,'height':500})
  p.set_content(fixture)
  p.add_script_tag(content=src)

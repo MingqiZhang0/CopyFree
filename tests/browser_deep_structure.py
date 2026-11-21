@@ -4,11 +4,11 @@ This does NOT emulate Douban's unpublished real DOM or prove source completeness
 import base64
 import json
 import subprocess
-import tempfile
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from browser_support import launch_chromium, artifacts
 ROOT=Path(__file__).resolve().parents[1]
 TINY_PNG='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLsvAAAAABJRU5ErkJggg=='
 fixture=r'''<!doctype html><html lang="zh-CN"><head><title>深度结构验收</title><style>
@@ -17,6 +17,7 @@ p{font-size:16px;line-height:24px;margin:8px 0;text-indent:2em}
 h2{font-size:32px}p.subtle-title{font-size:25px;font-weight:700;text-indent:0;text-align:center}
 strong.hl{background-color:rgb(255,255,0)}
 #pseudo::before{content:"〖序 空格〗"}#pseudo::after{content:"〔尾〕"}
+#pseudo strong::before{content:"HIDDEN GENERATED";display:none}
 #offscreen{position:absolute;left:15000px;top:15000px}
 blockquote{border-left:2px solid gray}
 </style></head><body>
@@ -26,7 +27,7 @@ blockquote{border-left:2px solid gray}
   <p>普通正文基线：这里有足够长的普通自然段作为相对字号判断标准。</p>
   <p class="subtle-title"><span>“多余人意识”</span></p>
   <p data-paragraph-id="para-33" data-evidence="keep-me">段落有 <strong class="hl">黄色加粗文字</strong> 与 <a href="https://example.org/reference?id=7" id="ext-link">安全的外部链接</a>，以及<a href="#footnote-1">脚注</a>。</p>
-  <p id="pseudo">本句前后有 CSS 生成文字。</p>
+  <p id="pseudo">本句前后有 <strong>CSS</strong> 生成文字。</p>
   <table><caption>人物关系</caption><thead><tr><th scope="col">人物</th><th>作品</th></tr></thead><tbody><tr><td>太宰治</td><td>人间失格</td></tr></tbody></table>
   <p><ruby>漢<rt>かん</rt></ruby>字，<sup>上标</sup><sub>下标</sub></p>
   <blockquote><p>这是一段引文。</p></blockquote>
@@ -35,6 +36,12 @@ blockquote{border-left:2px solid gray}
   <div id="shadow-host"></div>
   <p id="footnote-1">注释内容。</p>
   <p><a href="javascript:alert('evil')">危险链接文字应保留，但不可携带可执行地址</a></p>
+  <p><a href="#note-target">Cross chapter</a> <a href="#shared">Ambiguous</a>
+  <a href="#missing">Missing</a> <a href="#note-target">Repeated link</a></p>
+  <p id="shared">First duplicate target</p>
+  <h2>Second chapter</h2>
+  <p id="note-target">Cross chapter target</p>
+  <p id="shared">Second duplicate target</p>
   <p id="offscreen">屏幕之外文本绝不可记录</p>
 </main><script>
 const host=document.getElementById('shadow-host');
@@ -42,7 +49,7 @@ const shadow=host.attachShadow({mode:'open'});
 shadow.innerHTML='<p data-hidden="false" style="font-size:16px">开放 Shadow DOM 里的可见文字</p>';
 </script></body></html>'''.replace('PNGDATA',TINY_PNG)
 with sync_playwright() as playwright:
- browser=playwright.chromium.launch(headless=True,executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+ browser=launch_chromium(playwright)
  page=browser.new_page(viewport={'width':1100,'height':2100})
  page.set_content(fixture)
  page.wait_for_function("document.querySelector('#sample-image').complete")
@@ -56,6 +63,9 @@ with sync_playwright() as playwright:
  assert result['audit']['counts']['cssProperties']>200
  assert '应排除导航栏' not in result['text']
  assert '屏幕之外' not in result['text']
+ assert 'HIDDEN GENERATED' not in result['text']
+ assert any(e['code']=='css-generated-text-hidden' for e in result['audit']['events'])
+ assert all('HIDDEN GENERATED' not in json.dumps(b) for b in blocks)
  assert '开放 Shadow DOM 里的可见文字' in result['text']
  assert '〖序 空格〗' in result['text'] and '〔尾〕' in result['text']
  assert '太宰治\t人间失格' in result['text']
@@ -94,6 +104,8 @@ assert.deepEqual(recovered.pages[0].blocks.map(b=>b.contentTree),data.blocks.map
 assert.deepEqual(recovered.pages[0].styles,data.styles,'all sampled computed styles must survive');
 assert.deepEqual(recovered.pages[0].audit,data.audit,'audit must round-trip');
 const merged=Stitch.merge(recovered.pages);
+assert.deepEqual(merged.blocks.map(b=>b.text),data.blocks.map(b=>b.text));
+assert.deepEqual(recovered.pages[0].blocks.map(b=>b.rawText),data.blocks.map(b=>b.rawText));
 assert.equal(merged.text.includes('太宰治\t人间失格'),true);
 const output=Epub.build(merged.blocks,{title:'深度结构验收',date:new Date('2026-11-21T12:00:00Z')});
 assert.equal(output.images,1,JSON.stringify(output.warnings));
@@ -102,8 +114,8 @@ process.stdout.write(JSON.stringify({backupBytes:json.length,epubBytes:output.by
   blocks:merged.blocks.length,cssStyles:recovered.pages[0].styles.length,
   warnings:output.warnings}));
 '''
-epub_path=Path(tempfile.gettempdir())/'copyfree_v110_deep_structure.epub'
-result2=subprocess.run(['node','-e',code,str(ROOT),str(epub_path)],input=json.dumps(result,ensure_ascii=False),capture_output=True,text=True)
+epub_path=artifacts/'copyfree_v110_deep_structure.epub'
+result2=subprocess.run(['node','-e',code,str(ROOT),str(epub_path)],input=json.dumps(result,ensure_ascii=False),capture_output=True,encoding='utf-8')
 if result2.returncode:raise AssertionError(result2.stderr)
 print('Node roundtrip:',result2.stdout)
 with zipfile.ZipFile(epub_path) as z:
@@ -125,6 +137,23 @@ with zipfile.ZipFile(epub_path) as z:
  assert any('css-generated' in z.read(f).decode('utf-8') for f in files if f.endswith('.xhtml'))
  assert any('yellow' in z.read(f).decode('utf-8') or 'rgb(255, 255, 0)' in z.read(f).decode('utf-8') for f in files if f.endswith('.xhtml'))
  assert all('javascript:' not in z.read(f).decode('utf-8') for f in files if f.endswith('.xhtml'))
- assert any('href="#cf-id-' in z.read(f).decode('utf-8') for f in files if f.endswith('.xhtml'))
+ chapter=ET.fromstring(z.read('OEBPS/chapter-001.xhtml'))
+ footnotes=[a for a in chapter.findall('.//x:a',names) if ''.join(a.itertext())=='脚注']
+ assert len(footnotes)==1
+ target=chapter.find(".//*[@id='"+footnotes[0].get('href')[1:]+"']")
+ assert target is not None and target.tag.endswith('}p'), 'footnote must resolve to its paragraph'
+ assert 'HIDDEN GENERATED' not in ''.join(chapter.itertext())
+ links={''.join(a.itertext()):a.get('href') for a in chapter.findall('.//x:a',names)}
+ cross=links['Cross chapter']
+ assert cross and cross.startswith('chapter-002.xhtml#'), links
+ assert links['Repeated link']==cross
+ target_file,target_id=cross.split('#')
+ target_doc=ET.fromstring(z.read('OEBPS/'+target_file))
+ target=target_doc.find(".//*[@id='"+target_id+"']")
+ assert target is not None and ''.join(target.itertext())=='Cross chapter target'
+ assert links['Ambiguous'] is None and links['Missing'] is None
+ warnings=json.loads(result2.stdout)['warnings']
+ assert any(w['code']=='ambiguous-internal-link' and '#shared' in w['detail'] for w in warnings)
+ assert any(w['code']=='unresolved-internal-link' and '#missing' in w['detail'] for w in warnings)
  assert b'image/png' in z.read('OEBPS/package.opf')
  print('PASS: visible DOM + CSS catalog + geometry + pseudo + Shadow DOM + table + ruby + image + safe footnote/link + JSON round-trip + EPUB structure')

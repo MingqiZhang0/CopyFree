@@ -4,7 +4,15 @@
 
 Known supported flows: manually capture accessible visible-page text; retain bounded DOM/CSS/geometry evidence and audit events; page continuation review; session v4 JSON backup with v2/v3 import; TXT and safe-subset EPUB generation. Historical synthetic tests pass; no authenticated Douban Reader test or official EPUBCheck proof exists.
 
-## P0: engineering handoff and correctness (NEXT; MUST FINISH FIRST)
+## P0: engineering handoff and correctness
+
+P0 includes the portable harness, hidden generated text filtering, emitted
+same- and cross-chapter anchor resolution, and depth-limited backup validation.
+The bounded malformed-input suite covers DOM and CSS evidence and verifies that
+failed imports leave the active session intact. See [the test matrix](TEST_MATRIX.md).
+Frame selection still depends on results available to the extension and its
+current-reader/main-frame heuristic. Broader frame and DOM reconstruction
+remain in P1/P2. Hosted CI verification requires a configured remote.
 
 1. **Portable test harness.** Eliminate hardcoded `/usr/bin/chromium`; allow standard Playwright browser installs and configurable Chromium binary. Remove `/tmp` output coupling in `epub_integrity.py`; run tests in an isolated temporary directory with reliable cleanup. Provide a full browser CI workflow after making it work locally. Keep a separate fast Node-only job.
 2. **Traceability audit.** Create a test matrix from visible browser DOM through `contentTree`, local session, JSON backup, seam join, EPUB XHTML and audit report. For each confirmed dropped node/attribute/char/anchor, add a failing regression test first and a targeted implementation fix. No synthetic "100% complete" claims.

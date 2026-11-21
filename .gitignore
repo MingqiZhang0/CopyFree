@@ -23,3 +23,5 @@ Thumbs.db
 *.tmp
 coverage/
 dist/
+
+.epubcheck-local/

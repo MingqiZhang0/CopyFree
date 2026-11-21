@@ -1,9 +1,8 @@
-"""Run the unchanged v1.10 Playwright fixtures in their required order.
-
-P0 TODO: make every browser fixture portable and remove /tmp artifact coupling.
-"""
+"""Run Chromium fixtures and validate only EPUBs produced during this run."""
 from pathlib import Path
 import importlib.util
+import os
+from tempfile import TemporaryDirectory
 import subprocess
 import sys
 
@@ -21,11 +20,22 @@ order = [
 missing = [pkg for pkg in ('playwright', 'lxml') if importlib.util.find_spec(pkg) is None]
 if missing:
     sys.exit('Missing Python packages: ' + ', '.join(missing) + '. Run: python3 -m pip install -r requirements-dev.txt')
-if not Path('/usr/bin/chromium').exists():
-    sys.exit('v1.10 browser fixtures currently require /usr/bin/chromium. Codex P0 must remove this portability limitation.')
-for filename in order:
-    print(f'\n=== tests/{filename} ===', flush=True)
-    result = subprocess.run([sys.executable, str(root / 'tests' / filename)], cwd=root)
-    if result.returncode:
-        sys.exit(result.returncode)
+
+with TemporaryDirectory(prefix='copyfree-suite-') as output:
+    env = dict(os.environ, COPYFREE_TEST_ARTIFACTS=output, PYTHONUTF8='1')
+    for filename in ('epub.test.cjs', 'structure.test.cjs', 'titlepage.test.cjs', *order):
+        print(f'\n=== tests/{filename} ===', flush=True)
+        executable = 'node' if filename.endswith('.cjs') else sys.executable
+        result = subprocess.run([executable, str(root / 'tests' / filename)], cwd=root, env=env)
+        if result.returncode:
+            sys.exit(result.returncode)
+    jar = os.environ.get('COPYFREE_EPUBCHECK_JAR')
+    if jar:
+        print('\n=== Official EPUBCheck ===', flush=True)
+        results = [subprocess.run(['java', '-jar', jar, str(epub)]).returncode
+                   for epub in sorted(Path(output).glob('*.epub'))]
+        if any(results):
+            sys.exit('Official EPUBCheck failed on one or more fixtures.')
+    else:
+        print('Official EPUBCheck: NOT RUN (COPYFREE_EPUBCHECK_JAR is unset).')
 print(f'\nPASS: {len(order)} ordered browser/EPUB test files', flush=True)

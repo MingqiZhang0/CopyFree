@@ -1,13 +1,16 @@
 """Run the real popup HTML/JS inside Chromium with a mock extension API."""
+import base64
+import gzip
+import json
 from pathlib import Path
-from tempfile import gettempdir
 from zipfile import ZipFile
 from xml.etree import ElementTree as ET
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
+from browser_support import launch_chromium, artifacts
 
 root=Path(__file__).resolve().parents[1]
 with sync_playwright() as p:
-    browser=p.chromium.launch(**({'executable_path':'/usr/bin/chromium'} if Path('/usr/bin/chromium').exists() else {}),headless=True,args=['--no-sandbox'])
+    browser=launch_chromium(p)
     page=browser.new_page(viewport={'width':430,'height':920},accept_downloads=True)
     js_errors=[]
     page.on('pageerror',lambda error:js_errors.append(str(error)))
@@ -27,13 +30,13 @@ with sync_playwright() as p:
       };
     }'''
     import re
-    html=re.sub(r'<script[^>]*></script>','',(root/'popup.html').read_text())
+    html=re.sub(r'<script[^>]*></script>','',(root/'popup.html').read_text(encoding='utf-8'))
     html=html.replace('<link rel="stylesheet" href="popup.css">','')
     page.set_content(html)
-    page.add_style_tag(content=(root/'popup.css').read_text())
+    page.add_style_tag(content=(root/'popup.css').read_text(encoding='utf-8'))
     page.evaluate(mock)
     for script in ['extract.js','capture-structure.js','evidence-codec.js','stitch.js','session-backup.js','epub.js','popup.js']:
-        page.add_script_tag(content=(root/script).read_text())
+        page.add_script_tag(content=(root/script).read_text(encoding='utf-8'))
     page.wait_for_timeout(350)
     assert page.locator('#collector-count').inner_text()=='0 页'
     assert not js_errors,js_errors
@@ -49,7 +52,7 @@ with sync_playwright() as p:
     assert page.evaluate('Object.values(window.__storage)[0].pages[0].blocks[0].classification.method')=='manual'
     with page.expect_download() as obtained:
         page.locator('#collector-epub').click()
-    manual_epub=Path(gettempdir())/'copyfree_v19_manual_editor_test.epub'
+    manual_epub=artifacts/'copyfree_v19_manual_editor_test.epub'
     obtained.value.save_as(manual_epub)
     with ZipFile(manual_epub) as archive:
         doc=ET.fromstring(archive.read('OEBPS/chapter-001.xhtml'))
@@ -62,7 +65,7 @@ with sync_playwright() as p:
     assert page.evaluate('Object.values(window.__storage)[0].pages[0].blocks[0].originalKind') is None
     with page.expect_download() as obtained:
         page.locator('#collector-epub').click()
-    plain_epub=Path(gettempdir())/'copyfree_v19_manual_restore_test.epub'
+    plain_epub=artifacts/'copyfree_v19_manual_restore_test.epub'
     obtained.value.save_as(plain_epub)
     with ZipFile(plain_epub) as archive:
         doc=ET.fromstring(archive.read('OEBPS/chapter-001.xhtml'))
@@ -74,7 +77,33 @@ with sync_playwright() as p:
     page.locator('#collector-preview').evaluate('(el)=>el.open=true')
     assert '第 1–2 页' in page.locator('#preview-hint').inner_text()
     page.locator('#backup-panel').evaluate('(el)=>el.open=true')
+    saved=page.evaluate('JSON.stringify(window.__storage)')
+    nested={'type':'text','text':'visible'}
+    for _ in range(91):
+        nested={'type':'element','tag':'span','children':[nested]}
+    valid={'text':'valid first page','blocks':[]}
+    wrong_styles=b'[{"color":123}]'
+    for invalid, error in (
+        ({'text':'visible','blocks':[{'text':'visible','contentTree':nested}]},'DOM'),
+        ({'text':'visible','styles':[],'cssCompressed':{
+            'encoding':'gzip+base64','rawBytes':4,'data':'AAAA'
+        }},'CSS'),
+        ({'text':'visible','cssCompressed':{
+            'encoding':'gzip+base64','rawBytes':len(wrong_styles),
+            'data':base64.b64encode(gzip.compress(wrong_styles)).decode('ascii')
+        }},'CSS'),
+    ):
+        backup={'format':'copyfree-session/v4','session':{'pages':[valid,invalid]}}
+        input_file=page.locator('#collector-import-file')
+        input_file.set_input_files({
+            'name':'invalid.json','mimeType':'application/json',
+            'buffer':json.dumps(backup).encode('utf-8'),
+        })
+        expect(input_file).to_have_value('')
+        assert page.evaluate('JSON.stringify(window.__storage)')==saved
+        assert page.locator('#collector-count').inner_text()=='2 页'
+        assert error in page.locator('#message').inner_text()
     assert not js_errors,js_errors
-    page.screenshot(path=str(Path(__file__).resolve().parents[1]/'tests'/'v110_popup_preview.png'),full_page=True)
+    page.screenshot(path=str(artifacts/'popup_preview.png'),full_page=True)
     print('PASS: Chromium popup renders and records twice, manual heading override/reversal, preview and backup sections open; no JS pageerrors')
     browser.close()

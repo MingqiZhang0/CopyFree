@@ -10,6 +10,9 @@ const Backup=require('../session-backup.js');
  assert.ok(packet.cssCompressed.data.length<JSON.stringify(css).length/10);
  const restored=await Codec.unpack(packet);
  assert.deepEqual(restored,css);
+ await assert.rejects(Codec.unpack({cssCompressed:{...packet.cssCompressed,rawBytes:1}}),/CSS/);
+ await assert.rejects(Codec.unpack({cssCompressed:{...packet.cssCompressed,
+   rawBytes:packet.cssCompressed.rawBytes+1}}),/CSS/);
  const data={version:4,title:'Test',pages:[{text:'Hello',blocks:[{kind:'paragraph',text:'Hello'}],
    ...packet,audit:{events:[],counts:{cssProperties:14000}}}],createdAt:1};
  const backup=Backup.exportJSON(data,'key');

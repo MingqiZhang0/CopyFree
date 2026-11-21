@@ -38,7 +38,7 @@ const built=build(merged.blocks,{title:'Structure demo',date:new Date('2026-11-2
 assert.equal(built.chapters,2);
 assert.equal(JSON.stringify(pages),old,'no mutation of original snapshots');
 const fs=require('node:fs');
-fs.writeFileSync(require('node:path').join(require('node:os').tmpdir(),'copyfree_v19_structure_test.epub'),built.bytes);
+if (process.env.COPYFREE_TEST_ARTIFACTS) fs.writeFileSync(require('node:path').join(process.env.COPYFREE_TEST_ARTIFACTS,'copyfree_v19_structure_test.epub'),built.bytes);
 // Overlapping text under same explicit ID is not proof of continuation.
 assert.equal(decideSeam(block('paragraph','Same',null,'data-paragraph-id:x'),
   block('paragraph','Same',null,'data-paragraph-id:x'),{}).uncertain,true);

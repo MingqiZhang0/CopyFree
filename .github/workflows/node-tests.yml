@@ -14,8 +14,3 @@ jobs:
         run: npm run check:js
       - name: Run Node tests
         run: npm test
-# NOTE: This CI job is intentionally Node-only. Browser integration tests
-# currently hardcode /usr/bin/chromium in three fixtures and assume EPUBs
-# generated in /tmp. Codex P0 must fix portability/isolation, then add a
-# complete Chromium test job. Green Node CI does not certify EPUBCheck or
-# real-reader behavior.

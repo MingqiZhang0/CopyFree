@@ -192,6 +192,10 @@ function captureStructuredPage(mode) {
     let st;
     try{st=getComputedStyle(el,'::'+position);}catch(_){return null;}
     if(!st||!st.content||['none','normal','-moz-alt-content'].includes(st.content))return null;
+    if(st.display==='none'||st.visibility!=='visible'||Number(st.opacity)===0) {
+      warn('css-generated-text-hidden',pathFor(el),position);
+      return null;
+    }
     const raw=st.content;
     // A computed content string may contain multiple CSS string tokens; only
     // decode fully quoted, deterministic text. No eval, url(), counters, attr().
@@ -266,6 +270,13 @@ function captureStructuredPage(mode) {
     const computed=styleOf(el);
     const result={type:'element',tag:tag(el),attrs:attrsOf(el),styleId:computed?.id??null,
       visual:visual(el),path:pathFor(el),rects:rectsOf(el),children:[]};
+    function addPseudo(pseudo,key,source) {
+      if(!pseudo)return;
+      result[key]=pseudo;
+      if(!pseudo.rendered||!pseudo.text)return;
+      if(depth===90){exceeded=true;warn('dom-depth-limit',pathFor(el),'90 levels exceeded','error');return;}
+      result.children.push({type:'generated',text:pseudo.text,source});
+    }
     if(computed?.style?.backgroundImage && computed.style.backgroundImage!=='none') {
       warn('css-background-resource-not-embedded',pathFor(el),'Background image requires resource audit');audit.counts.unsupported++;
     }
@@ -275,11 +286,7 @@ function captureStructuredPage(mode) {
         result.pseudoMarker={content:String(marker.content).slice(0,500),fontSize:marker.fontSize,color:marker.color,
           styleId:registerResolvedCSS(marker,pathFor(el)+'::marker')};
     }
-    const before=simplePseudoContent(el,'before');
-    if(before) {
-      result.pseudoBefore=before;
-      if(before.rendered&&before.text)result.children.push({type:'generated',text:before.text,source:'::before'});
-    }
+    addPseudo(simplePseudoContent(el,'before'),'pseudoBefore','::before');
     if(el.shadowRoot)result.shadowMode='open';
     if(tag(el).includes('-')&&!el.shadowRoot&&!el.children.length&&!el.textContent?.trim()) {
       warn('opaque-custom-element',pathFor(el),'Possibly a closed Shadow DOM or canvas-like component');
@@ -294,11 +301,7 @@ function captureStructuredPage(mode) {
         if(item)result.children.push(item);
       }
     }
-    const after=simplePseudoContent(el,'after');
-    if(after) {
-      result.pseudoAfter=after;
-      if(after.rendered&&after.text)result.children.push({type:'generated',text:after.text,source:'::after'});
-    }
+    addPseudo(simplePseudoContent(el,'after'),'pseudoAfter','::after');
     if(!result.children.length && !result.media)return null;
     return result;
   }
@@ -341,7 +344,7 @@ function captureStructuredPage(mode) {
     let pending=[];
     function flush() {
       if(!pending.length)return;
-      const nodes=pending.map(n=>serialize(n)).filter(Boolean);
+      const nodes=pending.map(n=>serialize(n,1)).filter(Boolean);
       if(nodes.some(n=>n.type==='text'&&n.text.trim()||n.type==='element')) {
         const computed=styleOf(el);
         const tree={type:'element',tag:'span',attrs:{},styleId:computed?.id??null,

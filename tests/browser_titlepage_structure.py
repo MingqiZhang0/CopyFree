@@ -1,8 +1,9 @@
 """Rendered reader title-page evidence: metadata nodes do not become headings."""
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from browser_support import launch_chromium
 root=Path(__file__).resolve().parents[1]
-src=(root/'capture-structure.js').read_text()
+src=(root/'capture-structure.js').read_text(encoding='utf-8')
 src=src.replace(next(x for x in src.splitlines() if 'const reader = ' in x),'  const reader = true;')
 html='''<!doctype html><html><head><style>
 body{margin:0}.page{max-width:760px;margin:auto;padding:30px}
@@ -15,7 +16,7 @@ h1{font-size:36px}.info-list div{font-size:17px;margin:5px}.title-page-wrapper{f
 <div class="copyright">© 权利声明</div>
 </div></div></body></html>'''
 with sync_playwright() as pw:
- browser=pw.chromium.launch(headless=True,executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+ browser=launch_chromium(pw)
  page=browser.new_page(viewport={'width':1200,'height':900})
  page.set_content(html)
  page.add_script_tag(content=src)

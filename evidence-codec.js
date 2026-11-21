@@ -28,13 +28,35 @@
  async function unpack(payload) {
   if(Array.isArray(payload.styles))return payload.styles;
   const encoded=payload.cssCompressed;
-  if(encoded?.encoding!=='gzip+base64'||typeof encoded.data!=='string')throw new Error('无效压缩 CSS 证据');
+  if(encoded?.encoding!=='gzip+base64'||typeof encoded.data!=='string'||
+     !Number.isSafeInteger(encoded.rawBytes)||encoded.rawBytes<0||encoded.rawBytes>10000000)
+    throw new Error('无效压缩 CSS 证据');
   if(typeof DecompressionStream!=='function'||typeof Response!=='function'||typeof Blob!=='function')
     throw new Error('当前环境不支持解压 CSS 证据');
-  const stream=new Blob([fromBase64(encoded.data)]).stream().pipeThrough(new DecompressionStream('gzip'));
-  const bytes=new Uint8Array(await new Response(stream).arrayBuffer());
-  if(bytes.length!==encoded.rawBytes)throw new Error('压缩 CSS 证据字节长度不匹配');
-  const output=JSON.parse(new TextDecoder().decode(bytes));
+  const bytes=new Uint8Array(encoded.rawBytes);
+  let length=0,reader;
+  try {
+    reader=new Blob([fromBase64(encoded.data)]).stream()
+      .pipeThrough(new DecompressionStream('gzip')).getReader();
+    for(;;) {
+      const {done,value}=await reader.read();
+      if(done)break;
+      if(length+value.length>bytes.length) {
+        await reader.cancel();
+        throw new Error('length');
+      }
+      bytes.set(value,length);
+      length+=value.length;
+    }
+  } catch(_) {
+    throw new Error('压缩 CSS 证据无效或超过声明的字节长度');
+  } finally {
+    reader?.releaseLock();
+  }
+  if(length!==bytes.length)throw new Error('压缩 CSS 证据字节长度不匹配');
+  let output;
+  try{output=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+  catch(_){throw new Error('解压 CSS 证据不是有效 JSON');}
   if(!Array.isArray(output))throw new Error('解压 CSS 证据结构无效');
   return output;
  }

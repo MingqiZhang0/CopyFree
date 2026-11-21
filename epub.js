@@ -151,14 +151,33 @@
     'figure','figcaption','pre','hr']);
   const isSafeColor = s => typeof s==='string' && s.length<65 &&
     /^(?:#[0-9a-fA-F]{3,8}|(?:rgba?|hsla?)\([0-9.,%\s]+\)|transparent|currentColor|[a-zA-Z]+)$/.test(s);
-  function safeExternalLink(href,base,ids) {
+  function safeExternalLink(href,base) {
     if(typeof href!=='string'||href.length>2048)return null;
-    if(href.startsWith('#'))return ids.get(href.slice(1))?'#'+ids.get(href.slice(1)):null;
     try {
       const u=new URL(href,base||undefined);
       if(['https:','http:','mailto:'].includes(u.protocol)&&!u.username&&!u.password)return u.href;
     }catch(_){}
     return null;
+  }
+  function resolveLink(href,context) {
+    if(typeof href!=='string'||!href)return null;
+    if(href.startsWith('#')) {
+      let id;
+      try{if(href.length<=2048)id=decodeURIComponent(href.slice(1));}catch(_){}
+      const targets=context.ids.get(id);
+      if(targets?.length===1) {
+        const target=targets[0];
+        return (target.name===context.name?'':target.name)+'#'+target.id;
+      }
+      context.resources.warnings.push({
+        code:targets?.length?'ambiguous-internal-link':'unresolved-internal-link',
+        detail:href.slice(0,160),chapter:context.name
+      });
+      return null;
+    }
+    const url=safeExternalLink(href,context.baseUrl);
+    if(!url)context.resources.warnings.push({code:'unresolved-or-unsafe-link',detail:href.slice(0,160)});
+    return url;
   }
   function epubStyle(node,parent=null,baseline=16) {
     const s=node.visual||{},base=parent?.visual||{};
@@ -236,13 +255,10 @@
     if(t==='hr')return '<hr/>';
     if(t==='wbr')return '<wbr/>';
     const safeTag=semanticTags.has(t)?t:'span';
-    let a='';
-    if(typeof attrs.id==='string'&&context.ids.has(attrs.id)&&
-       context.ids.get(attrs.id)===context.ownIds.get(node))a+=' id="'+escapeXml(context.ids.get(attrs.id))+'"';
+    let a=anchorAttr(node,context);
     if(safeTag==='a') {
-      const href=safeExternalLink(attrs.href||'',context.baseUrl,context.ids);
+      const href=resolveLink(attrs.href,context);
       if(href)a+=' href="'+escapeXml(href)+'"';
-      else if(attrs.href)context.resources.warnings.push({code:'unresolved-or-unsafe-link',detail:attrs.href.slice(0,160)});
     }
     if(safeTag==='td'||safeTag==='th')for(const key of ['colspan','rowspan']) {
       const n=Number(attrs[key]);if(Number.isInteger(n)&&n>1&&n<40)a+=' '+key+'="'+n+'"';
@@ -255,23 +271,40 @@
     // tbody/thead/tr/caption are retained within real XHTML tables.
     return '<'+safeTag+a+style+'>'+children+'</'+safeTag+'>';
   }
-  function structureContext(blocks,resources) {
-    const ids=new Map(),ownIds=new WeakMap();let count=0;
-    for(const block of blocks) {
+  function anchorAttr(node,context) {
+    const id=context.ownIds.get(node);
+    return id?' id="'+escapeXml(id)+'"':'';
+  }
+  function indexAnchors(chapters,resources) {
+    const ids=new Map(),blockIds=new WeakMap();let count=0;
+    for(const {name,blocks} of chapters) for(const block of blocks) {
+      const tree=block.contentTree;
+      if(tree?.type!=='element'||structureText(tree)!==block.text)continue;
+      const ownIds=new WeakMap();
+      const repeated=new WeakSet();
+      blockIds.set(block,ownIds);
       const walk=node=>{
         if(node?.type!=='element')return;
+        const special=['img','canvas','svg','br','hr','wbr'].includes(node.tag);
+        if(special&&(node!==tree||block.kind==='figure'))return;
         const id=node.attrs?.id;
         if(typeof id==='string'&&id.length&&id.length<180) {
           const rewritten='cf-id-'+(++count);
-          ownIds.set(node,rewritten);
-          if(!ids.has(id))ids.set(id,rewritten);
-          else resources.warnings.push({code:'duplicate-source-id',detail:id.slice(0,100)});
+          if(ownIds.has(node)||repeated.has(node)) {
+            ownIds.delete(node);
+            repeated.add(node);
+          } else ownIds.set(node,rewritten);
+          const targets=ids.get(id);
+          if(targets) {
+            targets.push({name,id:rewritten});
+            resources.warnings.push({code:'duplicate-source-id',detail:id.slice(0,100),chapter:name});
+          } else ids.set(id,[{name,id:rewritten}]);
         }
-        (node.children||[]).forEach(walk);
+        if(block.kind!=='pre')(node.children||[]).forEach(walk);
       };
-      walk(block.contentTree);
+      walk(tree);
     }
-    return {ids,ownIds,resources};
+    return {ids,blockIds,resources};
   }
   function renderStructuredBlock(block,context) {
     const tree=block.contentTree;
@@ -280,19 +313,19 @@
       context.resources.warnings.push({code:'structure-text-mismatch',detail:block.text.slice(0,75)});
       return null; // never present reconstructed markup with mismatched plain text
     }
-    const own={...context,baseUrl:block.sourceUrl||''};
+    const own={...context,ownIds:context.blockIds.get(block),baseUrl:block.sourceUrl||''};
+    const anchor=anchorAttr(tree,own);
+    if(block.kind==='pre')return '<pre'+anchor+'>'+fragment(block.text)+'</pre>';
+    if(block.kind==='table'&&tree.tag==='table')return renderTreeNode(tree,own);
+    if(block.kind==='figure')return tree.tag==='figure'?renderTreeNode(tree,own):'<figure>'+renderTreeNode(tree,own)+'</figure>';
     const inner=(tree.children||[]).map(node=>renderTreeNode(node,own,tree)).join('');
     const blockClass=blockStyle(block);
-    if(block.kind==='table')return tree.tag==='table'?renderTreeNode(tree,own):'<table>'+inner+'</table>';
-    if(block.kind==='figure')return tree.tag==='figure'?renderTreeNode(tree,own):'<figure>'+renderTreeNode(tree,own)+'</figure>';
-    if(block.kind==='pre')return '<pre>'+fragment(block.text)+'</pre>';
-    if(block.kind==='quote')return '<p'+blockClass+'>'+inner+'</p>';
-    if(block.kind==='list-item')return '<li>'+inner+'</li>';
-    if(block.kind==='heading')return inner; // outer heading is supplied by renderBlocks
-    return '<p'+blockClass+'>'+inner+'</p>';
+    if(block.kind==='table')return '<table'+anchor+'>'+inner+'</table>';
+    if(block.kind==='list-item')return '<li'+anchor+'>'+inner+'</li>';
+    if(block.kind==='heading')return anchor?'<span'+anchor+'>'+inner+'</span>':inner;
+    return '<p'+anchor+blockClass+'>'+inner+'</p>';
   }
-  function renderBlocks(blocks,resources) {
-    const context={...structureContext(blocks,resources),baseline:16};
+  function renderBlocks(blocks,context) {
     let html='',list=null,listGroup='',quote=false,headings=[];
     let openSections=[];
     const closeList=()=>{if(list){html+=`</${list}>`;list=null;listGroup='';}};
@@ -429,7 +462,8 @@ figcaption { font-size: .85em; line-height: 1.5; }
     const identifier=opts.identifier || ('urn:uuid:'+('xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx').replace(/[xy]/g,c=>{
       const r=Math.floor(Math.random()*16);return(c==='x'?r:((r&3)|8)).toString(16);
     }));
-    const chapters=chaptersOf(blocks);
+    const chapters=chaptersOf(blocks).map((chapter,i)=>({...chapter,
+      name:'chapter-'+String(i+1).padStart(3,'0')+'.xhtml'}));
     if(!chapters.length && !info.title)throw new Error('There is no captured text to export');
     const items=[
       {path:'mimetype',body:'application/epub+zip'},
@@ -438,10 +472,11 @@ figcaption { font-size: .85em; line-height: 1.5; }
     ];
     const sections=[];
     const resources={items:[],byPayload:new Map(),warnings:[]};
+    const anchors=indexAnchors(chapters,resources);
     for(let i=0;i<chapters.length;i++) {
       const chapter=chapters[i];
-      const name='chapter-'+String(i+1).padStart(3,'0')+'.xhtml';
-      const output=renderBlocks(chapter.blocks,resources);
+      const {name}=chapter;
+      const output=renderBlocks(chapter.blocks,{...anchors,name,baseline:16});
       const section={name,title:chapter.hasTitle?chapter.title:(i===0?'正文':('第'+(i+1)+'节')),
         hasTitle:chapter.hasTitle,headings:output.headings};
       sections.push(section);

@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from browser_support import launch_chromium
 
 root = Path(__file__).resolve().parents[1]
 fixture = r'''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>结构测试图书</title>
@@ -24,11 +25,11 @@ p{margin:6px 0} .headline{font-size:24px;font-weight:bold}
 </body></html>'''
 
 with sync_playwright() as p:
-    browser=p.chromium.launch(**({'executable_path':'/usr/bin/chromium'} if Path('/usr/bin/chromium').exists() else {}),headless=True,args=['--no-sandbox'])
+    browser=launch_chromium(p)
     page=browser.new_page(viewport={'width':1000,'height':760})
     page.set_content(fixture)
     # Test-only site flag: the real domain cannot be contacted in this environment.
-    original=(root/'extract.js').read_text()
+    original=(root/'extract.js').read_text(encoding='utf-8')
     host_rule=next(line for line in original.splitlines() if line.strip().startswith('const isReader = '))
     reader_source=original.replace(host_rule,'  const isReader = true;')
     assert reader_source!=original, 'test-only hostname patch needs an update'

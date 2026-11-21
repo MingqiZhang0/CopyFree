@@ -1,13 +1,14 @@
 """Strict-mode visibility regression: no characters beyond clipped current page."""
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from browser_support import launch_chromium
 import time
 root=Path(__file__).resolve().parents[1]
-src=(root/'extract.js').read_text()
+src=(root/'extract.js').read_text(encoding='utf-8')
 site_rule=next(line for line in src.splitlines() if line.strip().startswith('const isReader = '))
 src=src.replace(site_rule,'  const isReader = true;')
 with sync_playwright() as p:
- browser=p.chromium.launch(**({'executable_path':'/usr/bin/chromium'} if Path('/usr/bin/chromium').exists() else {}),headless=True,args=['--no-sandbox'])
+ browser=launch_chromium(p)
  page=browser.new_page(viewport={'width':900,'height':720})
  full='开始。'+'可见正文ABC123。'*1800+'隐藏的末尾-END'
  page.set_content('''<html><head><style>body{margin:0}.page{margin:16px auto;width:520px;height:290px;

@@ -1,12 +1,18 @@
 """Lightweight ZIP/XML/spine/navigation checks (NOT a substitute for EPUBCheck)."""
 from pathlib import Path
-from tempfile import gettempdir
+import os
 from zipfile import ZipFile, ZIP_STORED
 from lxml import etree
 
-paths=[Path(gettempdir())/'copyfree_v19_structure_test.epub',Path(gettempdir())/'copyfree-test-output.epub',
-       Path(gettempdir())/'copyfree_v19_typography_test.epub',Path(gettempdir())/'copyfree_v19_titlepage_test.epub',
-       Path(gettempdir())/'copyfree_v110_deep_structure.epub']
+output = os.environ.get('COPYFREE_TEST_ARTIFACTS')
+if not output:
+    raise SystemExit('Use python scripts/run_browser_tests.py to generate and check fresh EPUB fixtures.')
+paths = [Path(output) / name for name in (
+    'copyfree_v19_structure_test.epub', 'copyfree-test-output.epub',
+    'copyfree_v19_typography_test.epub', 'copyfree_v19_titlepage_test.epub',
+    'copyfree_v110_deep_structure.epub', 'copyfree_v19_manual_editor_test.epub',
+    'copyfree_v19_manual_restore_test.epub',
+)]
 ns={'opf':'http://www.idpf.org/2007/opf',
     'xhtml':'http://www.w3.org/1999/xhtml'}
 for epub in paths:
@@ -24,7 +30,7 @@ for epub in paths:
         nav=doc.xpath('//opf:manifest/opf:item[@properties="nav"]',namespaces=ns)
         assert len(nav)==1,epub
         items={e.get('id'):e.get('href') for e in doc.xpath('//opf:manifest/opf:item',namespaces=ns)}
-        assert len(items)==len(set(items)),epub
+        assert len(items)==len(doc.xpath('//opf:manifest/opf:item',namespaces=ns)),epub
         for fn in items.values():
             assert 'OEBPS/'+fn in names,(epub,fn)
         reading=[x.get('idref') for x in doc.xpath('//opf:spine/opf:itemref',namespaces=ns)]

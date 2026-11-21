@@ -3,12 +3,13 @@ This tests our synthetic DOM, NOT a logged-in Douban page or original publisher 
 """
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-import json,subprocess,zipfile,tempfile,xml.etree.ElementTree as ET
+from browser_support import launch_chromium, artifacts
+import json,subprocess,zipfile,xml.etree.ElementTree as ET
 root=Path(__file__).resolve().parents[1]
-source=(root/'extract.js').read_text()
+source=(root/'extract.js').read_text(encoding='utf-8')
 site_rule=next(line for line in source.splitlines() if line.strip().startswith('const isReader = '))
 source=source.replace(site_rule,'  const isReader = true;')
-assert source != (root/'extract.js').read_text()
+assert source != (root/'extract.js').read_text(encoding='utf-8')
 fixture=r'''<!doctype html><html lang="zh-CN"><head><title>排版分类夹具</title><meta charset="utf-8"/>
 <style>
 body{margin:0;background:#e8e8e8;font-family:serif}
@@ -39,7 +40,7 @@ p.paragraph.inner-style span{font-size:23px;font-weight:700}
 <p class="paragraph">这里是最后一节正文，包含标准字体大小。<em>还包括斜体强调</em>与<u>下划线</u>。</p>
 </div></div></body></html>'''
 with sync_playwright() as playwright:
- browser=playwright.chromium.launch(**({'executable_path':'/usr/bin/chromium'} if Path('/usr/bin/chromium').exists() else {}),headless=True,args=['--no-sandbox'])
+ browser=launch_chromium(playwright)
  page=browser.new_page(viewport={'width':1200,'height':2400},device_scale_factor=1.25)
  page.set_content(fixture)
  page.add_script_tag(content=source)
@@ -89,12 +90,12 @@ assert.deepEqual(restored.pages[0].blocks.map(b=>b.typography.dominant.fontSizeP
 assert.equal(restored.pages[0].pageEvidence.inferredHeadings,5);
 const merged=S.merge(restored.pages);
 const epub=E.build(merged.blocks,{title:'Typography proof',date:new Date('2026-11-21T12:00:00Z')});
-fs.writeFileSync(require('node:path').join(require('node:os').tmpdir(),'copyfree_v19_typography_test.epub'),epub.bytes);
+fs.writeFileSync(require('node:path').join(process.argv[2],'copyfree_v19_typography_test.epub'),epub.bytes);
 process.stdout.write(JSON.stringify({backupBytes:backup.length,chapters:epub.chapters,blocks:merged.blocks.length}));
 '''
- process=subprocess.run(['node','-e',node_script,str(root)],input=payload,capture_output=True,text=True,check=True)
+ process=subprocess.run(['node','-e',node_script,str(root),str(artifacts)],input=payload,capture_output=True,encoding='utf-8',check=True)
  details=json.loads(process.stdout)
- with zipfile.ZipFile(Path(tempfile.gettempdir())/'copyfree_v19_typography_test.epub') as z:
+ with zipfile.ZipFile(artifacts/'copyfree_v19_typography_test.epub') as z:
   names=z.namelist()
   assert z.testzip() is None
   doc=ET.fromstring(z.read('OEBPS/chapter-001.xhtml'))

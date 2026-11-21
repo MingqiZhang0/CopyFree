@@ -31,7 +31,7 @@ assert.equal(pub.chapters,1);
 assert.equal(pub.title,'\u4eba\u95f4\u5931\u683c');
 assert.equal(pub.translator,'\u6768\u4f1f');
 assert.equal(JSON.stringify(result.blocks),old);
-fs.writeFileSync(require('node:path').join(require('node:os').tmpdir(),'copyfree_v19_titlepage_test.epub'),pub.bytes);
+if (process.env.COPYFREE_TEST_ARTIFACTS) fs.writeFileSync(require('node:path').join(process.env.COPYFREE_TEST_ARTIFACTS,'copyfree_v19_titlepage_test.epub'),pub.bytes);
 // A session containing only the title page should also be exportable.
 const coverOnly=build(metaBlocks,{title:info.title,author:info.author});
 assert.equal(coverOnly.chapters,0);

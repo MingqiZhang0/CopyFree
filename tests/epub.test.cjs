@@ -1,7 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
-const os=require('node:os');
 const path=require('node:path');
 const {merge}=require('../stitch.js');
 const {build}=require('../epub.js');
@@ -20,6 +19,7 @@ assert.equal(JSON.stringify(merged.blocks),original,'EPUB export must never muta
 assert.equal(epub.bytes.constructor,Uint8Array);
 assert.ok(epub.bytes.length>1400);
 assert.equal(Buffer.from(epub.bytes.subarray(0,4)).toString('hex'),'504b0304');
-const out=path.join(os.tmpdir(),'copyfree-test-output.epub');
-fs.writeFileSync(out,epub.bytes);
-console.log('PASS: EPUB export chapter split, strict no dedup, merged paragraphs, preserved original data. '+out);
+if (process.env.COPYFREE_TEST_ARTIFACTS) {
+  fs.writeFileSync(path.join(process.env.COPYFREE_TEST_ARTIFACTS,'copyfree-test-output.epub'),epub.bytes);
+}
+console.log('PASS: EPUB export chapter split, strict no dedup, merged paragraphs, preserved original data.');

@@ -328,7 +328,10 @@ importFileEl.addEventListener('change',()=>{
    const imported=CopyFreeBackup.importJSON(await file.text());
    // Validate gzip integrity before offering to overwrite an existing record.
    for(const page of imported.session.pages) {
-     if(page.cssCompressed)await CopyFreeCodec.unpack(page);
+     if(page.cssCompressed) {
+       const styles=await CopyFreeCodec.unpack({cssCompressed:page.cssCompressed});
+       CopyFreeBackup.validateStyles(styles);
+     }
    }
    if(imported.sourceKey && imported.sourceKey!==sessionKey &&
       !confirm('备份来自另一个阅读记录。确认将其恢复到当前网站的记录吗？'))return;

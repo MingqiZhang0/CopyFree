@@ -55,7 +55,10 @@
     }
     return result;
   }
-  function treeOf(value, limits={nodes:0}) {
+  // Match the capture serializer: the root is at depth zero.
+  const MAX_DOM_DEPTH=90;
+  function treeOf(value, limits={nodes:0}, depth=0) {
+    if(depth>MAX_DOM_DEPTH)throw new Error('DOM 结构深度超过限制（最大 90 层）');
     if(!plain(value))throw new Error('DOM 结构节点无效');
     if(++limits.nodes>3500)throw new Error('DOM 结构节点超过限制');
     if(value.type==='text'||value.type==='generated') {
@@ -75,7 +78,7 @@
     const n={type:'element',tag:asText(value.tag,64),attrs:attrsOf(value.attrs),
       styleId:Number.isInteger(value.styleId)&&value.styleId>=0&&value.styleId<360?value.styleId:null,
       visual:styleOf(value.visual),path:asText(value.path,1250),rects:rectsOf(value.rects),
-      children:children.map(child=>treeOf(child,limits))};
+      children:children.map(child=>treeOf(child,limits,depth+1))};
     if(value.shadowMode==='open')n.shadowMode='open';
     if(plain(value.pseudoMarker))n.pseudoMarker={content:asText(value.pseudoMarker.content,500),
       fontSize:asText(value.pseudoMarker.fontSize,80),color:asText(value.pseudoMarker.color,80),
@@ -269,7 +272,7 @@
       throw new Error('备份格式不是 CopyFree v1.8/v1.9/v1.10');
     return {sourceKey:asText(input.sourceKey,2000),session:validateSession(input.session)};
   }
-  const api=Object.freeze({FORMAT,validateSession,exportJSON,importJSON});
+  const api=Object.freeze({FORMAT,validateSession,exportJSON,importJSON,validateStyles:stylesOf});
   if(typeof module==='object'&&module.exports)module.exports=api;
   else root.CopyFreeBackup=api;
 })(typeof globalThis==='object'?globalThis:this);

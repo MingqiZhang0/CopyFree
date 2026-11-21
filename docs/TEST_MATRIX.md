@@ -31,17 +31,77 @@
 
 These are synthetic/constructed DOM fixtures, not a Douban deployment test. They ran in the order above. The final integrity test depends on earlier scripts creating EPUB files in the system temp dir. This is an actionable test isolation defect, not an intrinsic product guarantee.
 
-## Commands
+## P0 reproduction
 
-```bash
-npm test
-python3 -m pip install -r requirements-dev.txt
-python3 scripts/run_browser_tests.py
+```sh
+python -m pip install -r requirements-dev.txt
+python -m playwright install chromium
+npm run test:full
 ```
 
-`python3 scripts/run_browser_tests.py` prints an explicit error if no system `/usr/bin/chromium` is present. Portable cross-platform browser selection is P0 work for Codex. `npm test` works without downloading runtime packages.
+On Linux, use `python -m playwright install --with-deps chromium` if system dependencies
+are missing. Set `COPYFREE_CHROMIUM` to an absolute browser executable path to override
+Playwright's bundled Chromium. The Chromium workflow runs syntax checks, Node and the
+browser suite. The separate Node workflow remains available.
 
-## Explicitly NOT verified
+The browser suite generates its own EPUBs inside a fresh temporary directory,
+runs the internal ZIP/XML checks there, then removes its artifacts. To include
+official validation, set `COPYFREE_EPUBCHECK_JAR` to the absolute path of the jar
+inside an unpacked W3C release and make Java available on PATH.
+
+## Independent P0 verification on Windows
+
+- Baseline Node v24.18.0 passed all seven groups. With Python 3.14.2 the
+  delivered browser runner first stopped at missing lxml. After dependency
+  installation it stopped at the hardcoded Chromium path. Zero baseline
+  browser groups executed through the delivered runner on Windows.
+- After the fixes, `npm run test:full` passed syntax checks for seven JS files,
+  all seven Node groups and all eight Chromium/EPUB groups using Playwright
+  1.64.0. Internal ZIP/XML checks passed on seven freshly generated EPUBs.
+- Official W3C EPUBCheck 5.4.0, enabled for that same run, validated all seven
+  EPUBs with zero errors and warnings under its EPUB 3.4 rules. The GitHub
+  Actions job was added locally and has no hosted result yet.
+- The deep-structure fixture reproduced two product failures before their
+  fixes. A hidden CSS pseudo-element entered captured text, and the EPUB linked
+  to a footnote paragraph whose rewritten ID was missing. EPUBCheck reported
+  RSC-012 for that dangling fragment.
+- The fixture checks visible text and block order, v4 tree/style/audit/raw
+  text round-trip, stitched block text, hidden text exclusion in XHTML,
+  footnote target resolution, unsafe URL rejection and PNG embedding.
+- Capture and export fixes require no session migration. Existing captures
+  retain their text, including any previously captured hidden pseudo-text.
+  Re-export can repair same-chapter footnote links when source IDs survived.
+
+The popup fixture uses mocked extension APIs. For authenticated-reader follow-up,
+provide a minimal sanitized HTML fragment of the affected visible reading area
+and, for the same page, the matching sanitized block and audit entries with
+expected visible text order. Preserve relevant computed styles, clipping
+geometry, source IDs and frame relationship. Add a second adjacent page only
+for a seam issue. Replace book text with placeholders and omit cookies,
+credentials, full URLs, and full session backups.
+
+## P0 follow-up regression evidence
+
+| Case | Before the fix | Regression contract |
+| --- | --- | --- |
+| Cross-chapter fragment | The captured `#note-target` produced unresolved-link warnings and no EPUB destination. The duplicate fragment still resolved to a local target. | Resolve the repeated unique reference to the second XHTML file and assert that its ID identifies the expected paragraph. Preserve the existing same-chapter footnote and reject ambiguous, missing and unsafe links with audit warnings. |
+| Nested backup | A 91-edge DOM tree was accepted. A 2,000-edge tree raised a native stack overflow in the delivered validator. | Accept depth 90 (root depth zero). Reject depths 91, 128 and 2,000 with the same domain error. Exercise an in-memory cycle, malformed nodes, handler attributes and text and node budgets. |
+| Compressed evidence | A plain style array let malformed gzip bypass the popup's gzip check and overwrite storage. | Reject malformed gzip, incorrect expanded lengths and invalid inflated style dictionaries. In Chromium, keep storage and the visible page count unchanged when a two-page import fails on page two. |
+
+Fragment-only links resolve against emitted anchors across the entire book.
+Duplicate emitted source IDs are ambiguous even when one target shares the
+link's chapter. URL references with a path or authority retain the existing
+external URL policy. The format stays v4 and the fixtures exercise all three
+accepted envelope versions.
+
+Follow-up verification on Windows passed `npm run test:full` with 7 syntax
+checks, 8 Node groups, and 8 Chromium/EPUB groups. Internal ZIP/XML checks and
+official EPUBCheck 5.4.0 each passed on 7 freshly generated files. EPUBCheck
+reported zero errors and warnings. The two GitHub Actions workflows were
+reviewed locally. Hosted execution is unverified because no Git remote is
+configured.
+
+## Historical handoff verification gaps
 
 - Authentic logged-in Douban Reader DOM and user-consented, page-to-page capture: NOT RUN.
 - W3C EPUBCheck on generated EPUB: NOT RUN.
