@@ -1,0 +1,408 @@
+'use strict';
+
+const MAX_PAGES=300;
+const MAX_SESSION_CHARS=400000;
+const T={
+  noTab:'\u627e\u4e0d\u5230\u5f53\u524d\u6807\u7b7e\u9875',
+  noAccess:'\u8bfb\u53d6\u5931\u8d25\uff0c\u8bf7\u68c0\u67e5\u5f53\u524d\u662f\u5426\u4e3a\u666e\u901a\u7f51\u9875',
+  unsupported:'\u4ec5\u652f\u6301 http/https \u7f51\u9875',
+  noText:'\u672c\u9875\u672a\u627e\u5230\u53ef\u8bb0\u5f55\u7684\u6b63\u6587'
+};
+let activeTab=null;
+let sessionKey=null;
+let session=null;
+let working=false;
+const countEl=document.getElementById('collector-count');
+const metaEl=document.getElementById('collector-meta');
+const joinEl=document.getElementById('collector-join');
+const seamPageEl=document.getElementById('collector-seam-page');
+const importFileEl=document.getElementById('collector-import-file');
+const blockPageEl=document.getElementById('collector-block-page');
+const blockIndexEl=document.getElementById('collector-block-index');
+const blockKindEl=document.getElementById('collector-block-kind');
+const blockExcerptEl=document.getElementById('collector-block-excerpt');
+const blockPanel=document.getElementById('collector-block-editor');
+const previewPanel=document.getElementById('collector-preview');
+const previewEl=document.getElementById('collector-preview-text');
+const ebookTitleEl=document.getElementById('ebook-title');
+const ebookAuthorEl=document.getElementById('ebook-author');
+const ebookDetectedEl=document.getElementById('ebook-detected-meta');
+const previewHint=document.getElementById('preview-hint');
+const messageEl=document.getElementById('message');
+const buttons=[...document.querySelectorAll('button')];
+function show(text,kind=''){messageEl.textContent=text;messageEl.className=kind;}
+async function findTab(){
+ const tabs=await chrome.tabs.query({active:true,currentWindow:true});
+ const tab=tabs[0];
+ if(!tab||typeof tab.id!=='number')throw new Error(T.noTab);
+ if(!/^https?:\/\//i.test(tab.url||tab.pendingUrl||''))throw new Error(T.unsupported);
+ return tab;
+}
+function busy(next){working=next;updateUI();}
+async function handle(fn){
+ if(working)return;
+ busy(true);
+ try{if(!activeTab)activeTab=await findTab();await fn();}
+ catch(e){show('\u64cd\u4f5c\u5931\u8d25\uff1a'+(e?.message||T.noAccess),'error');}
+ finally{busy(false);}
+}
+
+async function extractCurrent(){
+ let results;
+ try{results=await chrome.scripting.executeScript({target:{tabId:activeTab.id,allFrames:true},func:captureStructuredPage,args:['screen-strict']});}
+ catch(_){results=await chrome.scripting.executeScript({target:{tabId:activeTab.id},func:captureStructuredPage,args:['screen-strict']});}
+ const candidates=results.filter(x=>x?.result?.text).map(x=>({
+   ...x.result,frameId:x.frameId ?? 0
+ }));
+ // Do not treat "longest iframe" as "the current visible reading page".
+ // A current reader-page marker is stronger than text length. If absent,
+ // prefer the main frame; only then compare extractable text length.
+ candidates.sort((a,b)=>{
+   const score=x=>(x.hasCurrentReaderPage?1000:0)+(x.frameId===0?100:0)+
+     (x.isReaderPage?25:0);
+   return score(b)-score(a)||(b.text.length-a.text.length);
+ });
+ return candidates[0]||{text:''};
+}
+function makeSessionKey(tab){
+ const url=new URL(tab.url||tab.pendingUrl||'');
+ const path=url.pathname.replace(/\/page\/\d+\/?$/i,'/').replace(/\/+$/,'')||'/';
+ return 'copyfree:v13:manual:'+url.origin+path;
+}
+function emptySession(){return{version:4,title:'',pages:[],createdAt:Date.now()};}
+function defaultBookTitle(text){
+ const value=String(text||'CopyFree').split(/\s+[-|_]\s+/)[0].trim();
+ return value||'CopyFree';
+}
+function showEbookMetadata(){
+ const meta=session?.epubMeta||{};
+ ebookTitleEl.value=meta.title ?? session?.bookInfo?.title ?? defaultBookTitle(session?.title||activeTab?.title);
+ ebookAuthorEl.value=meta.author ?? session?.bookInfo?.author ?? '';
+ if(ebookDetectedEl){
+   const info=session?.bookInfo||{};
+   const tags=[info.subtitle?'\u526f\u6807\u9898':null,info.translator?'\u8bd1\u8005\uff1a'+info.translator:null,info.publisher?'\u51fa\u7248\u65b9\uff1a'+info.publisher:null,info.copyright?'\u7248\u6743\u58f0\u660e':null].filter(Boolean);
+   ebookDetectedEl.hidden=!tags.length;
+   ebookDetectedEl.textContent=tags.length?'\u5df2\u8bc6\u522b\uff1a'+tags.join('\u00b7'):'';
+ }
+}
+async function saveEbookMetadata(){
+ if(!session)return;
+ session.epubMeta={title:ebookTitleEl.value.trim().slice(0,200),author:ebookAuthorEl.value.trim().slice(0,160)};
+ await save();
+}
+
+function merged(){return CopyFreeStitch.merge(session?.pages||[]);}
+function selectedBlockPage(){
+ const n=session?.pages?.length||0;
+ const value=Number(blockPageEl?.value);
+ return n?(!Number.isInteger(value)||value<1?1:Math.min(n,value)):1;
+}
+function selectedBlockIndex(){
+ const blocks=session?.pages?.[selectedBlockPage()-1]?.blocks||[];
+ const value=Number(blockIndexEl?.value);
+ return blocks.length?(!Number.isInteger(value)||value<1?1:Math.min(blocks.length,value)):1;
+}
+function drawBlockEditor(){
+ if(!blockPageEl)return;
+ const page=selectedBlockPage();
+ const blocks=session?.pages?.[page-1]?.blocks||[];
+ blockPageEl.max=String(Math.max(1,session?.pages?.length||0));
+ blockIndexEl.max=String(Math.max(1,blocks.length));
+ const idx=selectedBlockIndex();
+ blockPageEl.value=String(page);blockIndexEl.value=String(idx);
+ blockPageEl.disabled=working||!session?.pages?.length;
+ blockIndexEl.disabled=working||!blocks.length;
+ blockKindEl.disabled=working||!blocks.length;
+ const block=blocks[idx-1];
+ if(!block){blockExcerptEl.textContent='当前页面没有可编辑的结构块。';blockKindEl.value='auto';return;}
+ const style=block.typography?.dominant||{};
+ const baseline=block.classification?.baselineFontSizePx||block.originalClassification?.baselineFontSizePx;
+ const source=block.classification?.method||'legacy';
+ const current=block.kind==='heading'?('heading-'+(block.level||1)):block.kind;
+ blockKindEl.value=block.originalKind && block.classification?.method==='manual'?current:'auto';
+ const details=[source,style.fontSizePx?'字号 '+style.fontSizePx+'px':null,
+  baseline?'正文基线 '+baseline+'px':null,style.fontWeight?'字重 '+style.fontWeight:null].filter(Boolean);
+ blockExcerptEl.textContent='第 '+page+' 页 · 块 '+idx+' / '+blocks.length+' · '+details.join(' · ')+
+  '\n当前：'+(block.kind==='heading'?('标题 h'+block.level):block.kind)+'\n原文：'+block.text.slice(0,240);
+}
+function selectedSeamPage(){
+ const n=session?.pages?.length||0;
+ const raw=Number(seamPageEl.value);
+ return n<2?2:(Number.isInteger(raw)?Math.min(n,Math.max(2,raw)):n);
+}
+function updateUI(){
+ const n=session?.pages?.length||0;
+ const m=merged();
+ countEl.textContent=n+' 页';
+ const evidence=m.blocks.filter(b=>b.source?.path).length;
+ const auditNotes=session?.pages?.reduce((n,p)=>n+(p.audit?.events?.length||0),0)||0;
+ const embedded=session?.pages?.reduce((n,p)=>n+(p.audit?.counts?.imagesEmbedded||0),0)||0;
+ const levels=new Set(m.blocks.filter(b=>b.kind==='heading').map(b=>b.level||1));
+ metaEl.textContent=n?('已记录 '+n+' 页，累计 '+m.text.length.toLocaleString('zh-CN')+' 字符'+
+   (evidence?' · '+evidence+' 个结构块有 DOM 来源':'')+
+   (levels.size?' · '+levels.size+' 级标题':'')+
+   (m.uncertainSeams.length?' · '+m.uncertainSeams.length+' 处跨页衔接待核对':'')+
+   (session.pages.flatMap(p=>p.blocks||[]).filter(b=>b.classification?.method==='inferred-typography').length?
+   ' · 有字号推断标题待核验':'')+
+   (auditNotes?' · '+auditNotes+' 条采集审计提示':'')+
+   (embedded?' · '+embedded+' 张图片已采集':'')+
+   (session.pages.some(p=>p.reviewWarnings?.includes('media-not-captured'))?' · 有图片等资源未成功嵌入':'')):
+   '尚未记录页面';
+ for(const btn of buttons){
+   const alwaysAllowed=btn.id==='record-page'||btn.id==='collector-import';
+   btn.disabled=working||!activeTab||(!alwaysAllowed&&n===0);
+ }
+ joinEl.disabled=working||n<2;
+ seamPageEl.disabled=working||n<2;
+ seamPageEl.max=String(Math.max(2,n));
+ if(n<2)seamPageEl.value='2';
+ else if(!seamPageEl.value||Number(seamPageEl.value)>n)seamPageEl.value=String(n);
+ joinEl.value=session?.pages?.[selectedSeamPage()-1]?.joinPrevious||'auto';
+ if(previewPanel.open)drawPreview(m);
+ if(blockPanel?.open)drawBlockEditor();
+}
+function drawPreview(m=merged()){
+ const str=m.text||'',max=12000;
+ previewEl.value=str.length>max?str.slice(0,5000)+'\n\n[PREVIEW ONLY]\n\n'+str.slice(-7000):str;
+ const page=selectedSeamPage();
+ const seam=m.seams.find(s=>s.page===page);
+ const decision=seam?(seam.mode==='join'?'连写':'换段'):'无跨页衔接';
+ previewHint.textContent='第 '+Math.max(1,page-1)+'–'+page+' 页：'+decision+
+   (seam?(seam.uncertain?'（推断，需核对）':'（有结构证据）')+
+     ' · 依据 '+seam.source+' · 前页末「'+seam.previous+'」 后页首「'+seam.next+'」':'')+
+   (m.uncertainSeams.length?'；累计 '+m.uncertainSeams.length+' 处待核对':'')+
+   (str.length>max?'；仅预览首尾片段':'');
+}
+async function load(){
+ sessionKey=makeSessionKey(activeTab);
+ const stored=await chrome.storage.local.get(sessionKey);
+ const found=stored[sessionKey];
+ session=found&&Array.isArray(found.pages)?found:emptySession();
+ showEbookMetadata();
+ updateUI();
+}
+async function save(){await chrome.storage.local.set({[sessionKey]:session});updateUI();}
+async function copy(text){await navigator.clipboard.writeText(text);}
+function exportTxt(text,title){
+ const name=(title||'CopyFree').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').slice(0,75)||'CopyFree';
+ const blob=new Blob(['\ufeff',text],{type:'text/plain;charset=utf-8'});
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement('a');a.href=url;a.download=name+'.txt';document.body.appendChild(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),10000);
+}
+function exportEpub(result,bookTitle,author){
+ const publication=CopyFreeEpub.build(result.blocks,{title:bookTitle,author,bookInfo:session?.bookInfo||{}});
+ session.lastExportWarnings=publication.warnings?.length||0;
+ const filename=bookTitle.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').slice(0,75)||'CopyFree';
+ const blob=new Blob([publication.bytes],{type:'application/epub+zip'});
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement('a');a.href=url;a.download=filename+'.epub';
+ document.body.appendChild(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),10000);
+ return publication;
+}
+async function recordPage(){
+ const r=await extractCurrent();
+ if(!r.text)throw new Error(T.noText);
+ if(r.truncated)throw new Error('当前页超出字符扫描上限，已取消保存以防止漏字');
+ const css=await CopyFreeCodec.pack(r.styles||[]);
+ const page={title:r.title||activeTab.title||'',text:r.text,blocks:r.blocks||[],
+   ...css,audit:r.audit||null,
+   frontMatter:r.frontMatter||null,capturedAt:Date.now(),
+   pageEvidence:r.pageEvidence||null,sourceUrl:r.url||activeTab.url||'',
+   frameId:r.frameId??0,reviewWarnings:[]};
+ if(session.pages.length>=MAX_PAGES)throw new Error('达到 '+MAX_PAGES+' 页上限');
+ const size=session.pages.reduce((sum,p)=>sum+p.text.length,0);
+ if(size+page.text.length>MAX_SESSION_CHARS)throw new Error('达到暂存上限，请先导出');
+ if(page.pageEvidence?.unsupportedMedia>0)page.reviewWarnings.push('media-not-captured');
+ if(page.audit?.events?.length)page.reviewWarnings.push('capture-audit-notes');
+ const old=session.pages.at(-1);
+ const fingerprint=page.pageEvidence?.fingerprint;
+ if(fingerprint && session.pages.some(p=>p.pageEvidence?.fingerprint===fingerprint && p.text===page.text)){
+   if(!confirm('这一页的文本与此前已记录页面相同，可能重复记录。仍要保留这次记录吗？')){
+     show('已取消可能重复的记录；原有记录不变。');return;
+   }
+   page.reviewWarnings.push('possible-duplicate-capture');
+ }
+ const prevNum=old?.pageEvidence?.pageNumber;
+ const nextNum=page.pageEvidence?.pageNumber;
+ if(Number.isSafeInteger(prevNum)&&Number.isSafeInteger(nextNum)&&nextNum>prevNum+1){
+   if(!confirm('阅读器页面标识从 '+prevNum+' 跳到 '+nextNum+'，可能遗漏中间页面。仍记录吗？')){
+     show('已取消可能跳页的记录；原有记录不变。');return;
+   }
+   page.reviewWarnings.push('possible-page-gap');
+ }
+ if(Number.isSafeInteger(prevNum)&&Number.isSafeInteger(nextNum)&&nextNum<=prevNum){
+   page.reviewWarnings.push('non-increasing-page-number');
+ }
+ const previous=session;
+ session={...session,version:4,title:session.title||r.frontMatter?.title||page.title,
+   pages:[...session.pages,page],...(r.frontMatter?{bookInfo:r.frontMatter}:{})};
+ try{if(JSON.stringify(session).length>7*1024*1024)throw new Error('本地容量已接近上限，请先导出 JSON 备份并分卷采集');await save();}catch(e){session=previous;updateUI();throw e;}
+ seamPageEl.value=String(Math.max(2,session.pages.length));
+ if(r.frontMatter)showEbookMetadata();
+ show('已记录第 '+session.pages.length+' 页，'+page.blocks.length+' 个结构块，'+
+   (page.audit?.counts?.cssStyles||0)+' 套计算 CSS。'+
+   (page.reviewWarnings.includes('media-not-captured')?'注意：有图片等资源未嵌入；详情请导出审计报告。':
+    (page.reviewWarnings.length?'注意：本页有需要核对的记录提示。':'请手动翻页后继续。')),'ok');
+}
+document.getElementById('record-page').addEventListener('click',()=>handle(recordPage));
+document.getElementById('collector-copy').addEventListener('click',()=>handle(async()=>{
+ const text=merged().text;if(!text)throw new Error(T.noText);
+ await copy(text);show('\u5df2\u590d\u5236 '+session.pages.length+' \u9875\u5408\u5e76\u6587\u5b57\u3002','ok');
+}));
+document.getElementById('collector-export').addEventListener('click',()=>handle(async()=>{
+ const text=merged().text;if(!text)throw new Error(T.noText);
+ exportTxt(text,(session.title||'CopyFree')+'_Pages_'+session.pages.length);
+ show('\u5df2\u5bfc\u51fa '+session.pages.length+' \u9875 TXT\u3002','ok');
+}));
+document.getElementById('collector-epub').addEventListener('click',()=>handle(async()=>{
+ const result=merged();if(!result.text)throw new Error(T.noText);
+ await saveEbookMetadata();
+ const meta=session.epubMeta||{};
+ const title=meta.title||defaultBookTitle(session.title||activeTab?.title);
+ const publication=exportEpub(result,title,meta.author||'');
+ show('EPUB 已导出 '+publication.chapters+' 个章节、'+publication.images+' 张图片。'+
+   (publication.warnings?.length?'导出有 '+publication.warnings.length+' 处需要审计核对，请导出审计报告。':'') ,'ok');
+}));
+function noteEbookMetadata(){
+ if(!session||!sessionKey)return;
+ session.epubMeta={title:ebookTitleEl.value.trim().slice(0,200),author:ebookAuthorEl.value.trim().slice(0,160)};
+ chrome.storage.local.set({[sessionKey]:session}).catch(e=>show('EPUB metadata save failed: '+(e?.message||'unknown'),'error'));
+}
+ebookTitleEl.addEventListener('change',noteEbookMetadata);
+ebookAuthorEl.addEventListener('change',noteEbookMetadata);
+document.getElementById('collector-undo').addEventListener('click',()=>handle(async()=>{
+ if(!session.pages.length)return;
+ const pages=session.pages.slice(0,-1);
+ const info=pages.find(p=>p.frontMatter)?.frontMatter||null;
+ const next={...session,pages,bookInfo:info};
+ await chrome.storage.local.set({[sessionKey]:next});
+ session=next;showEbookMetadata();updateUI();show('已撤销上一页，原始备份不受影响。','ok');
+}));
+document.getElementById('collector-clear').addEventListener('click',()=>{
+ if(!session?.pages?.length)return;
+ if(!confirm('确认清空所有已记录的页面？建议先导出 JSON 备份。'))return;
+ handle(async()=>{
+   await chrome.storage.local.remove(sessionKey);
+   session=emptySession();showEbookMetadata();updateUI();show('已清空。','ok');
+ });
+});
+joinEl.addEventListener('change',()=>{
+ const selected=joinEl.value;
+ const page=selectedSeamPage();
+ handle(async()=>{
+   if(session.pages.length<2)return;
+   const pages=[...session.pages];
+   pages[page-1]={...pages[page-1],joinPrevious:selected};
+   const next={...session,pages};
+   await chrome.storage.local.set({[sessionKey]:next});
+   session=next;updateUI();show('第 '+(page-1)+'–'+page+' 页衔接已更新，原始记录没有改动。','ok');
+ });
+});
+seamPageEl.addEventListener('change',()=>{
+ seamPageEl.value=String(selectedSeamPage());
+ joinEl.value=session?.pages?.[selectedSeamPage()-1]?.joinPrevious||'auto';
+ drawPreview();
+});
+function exportBackup(){
+ const json=CopyFreeBackup.exportJSON(session,sessionKey);
+ const name=(session?.bookInfo?.title||defaultBookTitle(session.title)).replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').slice(0,75)||'CopyFree';
+ const blob=new Blob([json],{type:'application/json;charset=utf-8'});
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement('a');a.href=url;a.download=name+'_CopyFree_Backup.json';
+ document.body.appendChild(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),10000);
+}
+document.getElementById('collector-backup').addEventListener('click',()=>handle(async()=>{
+ exportBackup();show('已导出完整结构记录 JSON 备份。','ok');
+}));
+document.getElementById('collector-import').addEventListener('click',()=>{
+ if(!working)importFileEl.click();
+});
+importFileEl.addEventListener('change',()=>{
+ const file=importFileEl.files?.[0];
+ if(!file)return;
+ handle(async()=>{
+   if(file.size>8*1024*1024)throw new Error('备份文件超过 8 MB 限制');
+   const imported=CopyFreeBackup.importJSON(await file.text());
+   // Validate gzip integrity before offering to overwrite an existing record.
+   for(const page of imported.session.pages) {
+     if(page.cssCompressed)await CopyFreeCodec.unpack(page);
+   }
+   if(imported.sourceKey && imported.sourceKey!==sessionKey &&
+      !confirm('备份来自另一个阅读记录。确认将其恢复到当前网站的记录吗？'))return;
+   if(session.pages.length && !confirm('恢复将覆盖当前 '+session.pages.length+' 页记录。是否已备份且确认覆盖？'))return;
+   await chrome.storage.local.set({[sessionKey]:imported.session});
+   session=imported.session;seamPageEl.value=String(Math.max(2,session.pages.length));
+   showEbookMetadata();updateUI();show('已恢复 '+session.pages.length+' 页（包含结构证据和人工修正）。','ok');
+ }).finally(()=>{importFileEl.value='';});
+});
+blockPageEl.addEventListener('change',()=>{blockIndexEl.value='1';drawBlockEditor();});
+blockIndexEl.addEventListener('change',drawBlockEditor);
+blockPanel.addEventListener('toggle',()=>{if(blockPanel.open)drawBlockEditor();});
+document.getElementById('collector-block-apply').addEventListener('click',()=>{
+ const chosen=blockKindEl.value;
+ handle(async()=>{
+ const pageIndex=selectedBlockPage()-1,blockIndex=selectedBlockIndex()-1;
+ const target=session.pages?.[pageIndex]?.blocks?.[blockIndex];
+ if(!target)throw new Error('没有选择有效的文本块');
+ if(chosen!=='auto'&&!['paragraph','quote','pre'].includes(chosen)&&
+   !/^heading-[1-6]$/.test(chosen))throw new Error('无效的结构类型');
+ const pages=[...session.pages],blocks=[...pages[pageIndex].blocks];
+ const result={...target};
+ if(chosen==='auto'){
+   if(!target.originalKind){show('此块没有人工修改记录，无需恢复。');return;}
+   result.kind=target.originalKind;
+   if(result.kind==='heading')result.level=target.originalLevel||1;
+   else delete result.level;
+   result.classification=target.originalClassification||null;
+   delete result.originalKind;delete result.originalLevel;delete result.originalClassification;
+ }else{
+   if(!result.originalKind){
+     result.originalKind=target.kind;
+     if(target.kind==='heading')result.originalLevel=target.level||1;
+     result.originalClassification=target.classification||null;
+   }
+   result.kind=chosen.startsWith('heading-')?'heading':chosen;
+   if(result.kind==='heading')result.level=Number(chosen.slice(-1));
+   else delete result.level;
+   result.classification={method:'manual',confidence:'high',signals:['user-chosen-structure'],
+     baselineFontSizePx:result.originalClassification?.baselineFontSizePx||null,score:null};
+ }
+ blocks[blockIndex]=result;pages[pageIndex]={...pages[pageIndex],blocks};
+ const next={...session,version:4,pages};
+ await chrome.storage.local.set({[sessionKey]:next});
+ session=next;updateUI();drawBlockEditor();
+ show('结构修正已保存；原始文本、DOM 来源和采集时间不变。','ok');
+ });
+});
+// Separate machine-readable content audit, never make an EPUB validity claim
+// based only on ZIP/XML parsing.
+const auditButton=document.getElementById('collector-audit-report');
+if(auditButton)auditButton.addEventListener('click',()=>handle(async()=>{
+  if(!session.pages.length)return;
+  const result=merged();
+  const options={title:session.epubMeta?.title||defaultBookTitle(session.title),
+    author:session.epubMeta?.author||'',bookInfo:session.bookInfo||{}};
+  const publication=CopyFreeEpub.build(result.blocks,options);
+  const report={format:'copyfree-audit/v1',version:'1.10.0',createdAt:new Date().toISOString(),
+    scope:'Only manually captured visible DOM; not a guarantee of full source-book fidelity',
+    pages:session.pages.map((p,i)=>({number:i+1,sourceUrl:p.sourceUrl,
+      pageEvidence:p.pageEvidence,counts:p.audit?.counts||{},events:p.audit?.events||[],
+      captureWarnings:p.reviewWarnings||[]})),
+    seams:result.seams,export:{chapters:publication.chapters,embeddedImages:publication.images,
+      warnings:publication.warnings},unverified:['Logged-in real reading site','EPUBCheck official conformance']};
+  const blob=new Blob([JSON.stringify(report,null,2)],{type:'application/json;charset=utf-8'});
+  const url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download='CopyFree_Audit_Report.json';document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),10000);
+  show('已导出采集、跨页和 EPUB 导出审计报告。','ok');
+}));
+previewPanel.addEventListener('toggle',()=>{if(previewPanel.open)drawPreview();});
+(async()=>{
+ busy(true);
+ try{activeTab=await findTab();await load();}
+ catch(e){show(e?.message||T.noAccess,'error');}
+ finally{busy(false);}
+})();

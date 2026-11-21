@@ -1,0 +1,44 @@
+# CopyFree roadmap and acceptance contracts
+
+## Baseline: v1.10.0 (SHIPPED, not fully externally certified)
+
+Known supported flows: manually capture accessible visible-page text; retain bounded DOM/CSS/geometry evidence and audit events; page continuation review; session v4 JSON backup with v2/v3 import; TXT and safe-subset EPUB generation. Historical synthetic tests pass; no authenticated Douban Reader test or official EPUBCheck proof exists.
+
+## P0: engineering handoff and correctness (NEXT; MUST FINISH FIRST)
+
+1. **Portable test harness.** Eliminate hardcoded `/usr/bin/chromium`; allow standard Playwright browser installs and configurable Chromium binary. Remove `/tmp` output coupling in `epub_integrity.py`; run tests in an isolated temporary directory with reliable cleanup. Provide a full browser CI workflow after making it work locally. Keep a separate fast Node-only job.
+2. **Traceability audit.** Create a test matrix from visible browser DOM through `contentTree`, local session, JSON backup, seam join, EPUB XHTML and audit report. For each confirmed dropped node/attribute/char/anchor, add a failing regression test first and a targeted implementation fix. No synthetic "100% complete" claims.
+3. **Untrusted input handling.** Fuzz import JSON limits and malformed trees, script-like URLs, hostile style values and special XML characters. Verify no executable HTML/script survives EPUB export. Enforce refusal or explicit audit event on loss.
+4. **EPUB conformance.** Run official EPUBCheck on generated fixtures where possible, fix reported normative errors, and preserve internal ZIP/XML checks as independent tests. Never declare EPUBCheck passed if it was not executed.
+5. **Performance / data safety.** Test storage and compression budgets, save failure rollback, handling of large CSS dictionaries, and repeat capture / missing explicit page numbering. Keep user edits and original text intact.
+
+**P0 exit criteria:** one reproducible full test command + CI (Node and Chromium) passing from a clean checkout; official EPUBCheck result reported truthfully; at least one verified evidence-flow regression closed with before/after fixture; no regression of previous 7 + 8 test groups; updated docs, and reviewable commit/PR. If official validator is unavailable, report this gate as blocked, not passed.
+
+## P1: richer evidence and uncertainty semantics
+
+- Validate visibility with nested scroll boxes, CSS transforms, text hidden behind overlays, `display: contents`, pseudo-element generated text, inline layout breaks, and different zoom/font sizes.
+- Audit iframe and open/closed Shadow DOM limitations; keep injection scoped to authorized user-visible content. Add explicit frame/source identity to tests.
+- Preserve footnote/link IDs, headings, ruby, list nesting, tables with row/col spans, images and alt text. Do not assume page DOM or CSS equals original EPUB.
+- Define a schema for typed audit codes, source paths, high/medium/low confidence and non-lossy user overrides.
+
+**P1 exit criteria:** independently reproducible fixtures for all changed cases, unchanged raw-text order, safe output, storage roundtrip, explicit unknowns.
+
+## P2: EPUB reconstruction fidelity
+
+- Verify chapter topology, TOC nesting, reading order, link/footnote resolution, images and semantic structure across multi-page captures.
+- Distinguish continuation proven by stable identifiers from heuristic guesses; preserve user-confirmed seam overrides.
+- Improve EPUBCheck conformance and semantic XHTML while keeping unsafe source HTML/CSS out of EPUB.
+
+**P2 exit criteria:** EPUBCheck passes on all fixtures; no text loss or unacknowledged structural loss; reviewable source-to-EPUB audit.
+
+## P3: lawful real-reader validation and release
+
+- Obtain user-approved, privacy-sanitized DOM/capture/audit samples from the actual authenticated reading UI. Never use cookies, session secrets, automated hidden-page access, DRM bypass or remote crawling.
+- Compare sample visible reader text with captured raw text and exported EPUB in reading order; test page boundaries, headings, typography, title page, footnotes and media.
+- Test Chrome/Edge where available; document browser and OS combinations actually exercised.
+
+**P3 exit criteria:** stated real-reader test cases pass, known exceptions remain explicit, install/upgrade/rollback instructions verified. Publisher-source completeness requires independent publisher-source evidence; do not claim it otherwise.
+
+## Rules for changing the plan
+
+Keep existing scope locked unless the user explicitly approves a change. Work in integrated, testable milestones, not endless research, oversized rewrites or short cosmetic patches. Problems found in P0 may change ordering; document reason, regression case, and acceptance conditions in the PR.

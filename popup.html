@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CopyFree</title>
+  <link rel="stylesheet" href="popup.css">
+  <script src="extract.js" defer></script>
+  <script src="capture-structure.js" defer></script>
+  <script src="evidence-codec.js" defer></script>
+  <script src="stitch.js" defer></script>
+  <script src="session-backup.js" defer></script>
+  <script src="epub.js" defer></script>
+  <script src="popup.js" defer></script>
+</head>
+<body>
+  <main class="app">
+    <header class="head">
+      <img class="logo" src="icons/icon48.png" width="42" height="42" alt="">
+      <div class="heading"><h1>复制自由</h1><p>可审计的 DOM/CSS 结构采集 · EPUB 重建</p></div>
+      <span class="version">v1.10</span>
+    </header>
+    <section class="session" aria-label="当前阅读记录">
+      <div class="session-row"><strong>当前阅读记录</strong><span id="collector-count">0 页</span></div>
+      <div class="meta" id="collector-meta">尚未记录页面</div>
+      <button class="primary" id="record-page">+ 记录当前页</button>
+      <p class="hint">手动翻页，每页记录一次。同时保存可见正文的 DOM 子树、计算 CSS、几何证据和资源记录；不自动翻页、不删字、不去重。不确定的衔接可人工核对。</p>
+      <div class="button-grid export-grid">
+        <button class="secondary" id="collector-copy">复制全部</button>
+        <button class="secondary" id="collector-export">导出 TXT</button>
+        <button class="secondary" id="collector-epub">&#23548;&#20986; EPUB</button>
+      </div>
+      <details class="ebook-panel" id="ebook-settings">
+        <summary>&#30005;&#23376;&#20070;&#20449;&#24687;&#65288;&#21487;&#36873;&#65289;</summary>
+        <label for="ebook-title">&#20070;&#21517;</label>
+        <input id="ebook-title" type="text" maxlength="200" autocomplete="off" placeholder="CopyFree"/>
+        <label for="ebook-author">&#20316;&#32773;</label>
+        <input id="ebook-author" type="text" maxlength="160" autocomplete="off" placeholder="&#21487;&#30041;&#31354;"/>
+        <p id="ebook-detected-meta" class="detected-meta" hidden></p>
+      </details>
+      <details class="backup-panel" id="backup-panel">
+        <summary>记录备份与恢复</summary>
+        <p class="hint">JSON 备份保留所采集的 DOM 结构、完整计算 CSS 字典、元素几何、资源信息、人工结构修正和跨页证据；恢复前会确认是否覆盖当前记录。</p>
+        <div class="button-grid minor">
+          <button class="secondary" id="collector-backup">导出 JSON 备份</button>
+          <button class="secondary" id="collector-audit-report">导出采集/导出审计报告</button>
+          <button class="secondary" id="collector-import">从 JSON 恢复</button>
+        </div>
+        <input id="collector-import-file" type="file" accept=".json,application/json" hidden>
+      </details>
+      <div class="button-grid minor">
+        <button class="secondary" id="collector-undo">撤销上一页</button>
+        <button class="secondary danger" id="collector-clear">清空记录</button>
+      </div>
+      <details id="collector-block-editor" class="review-panel">
+        <summary>逐块核对标题与正文层级</summary>
+        <p class="hint">自动判断仅作建议。可选任何已记录页面和文本块，人工改为标题或正文；不会改变原文字符或原始 DOM 证据。</p>
+        <div class="review-grid">
+          <label for="collector-block-page">第几页</label>
+          <input id="collector-block-page" type="number" min="1" step="1" value="1" disabled>
+          <label for="collector-block-index">第几个文本块</label>
+          <input id="collector-block-index" type="number" min="1" step="1" value="1" disabled>
+        </div>
+        <p id="collector-block-excerpt" class="block-excerpt"></p>
+        <label for="collector-block-kind">文档结构</label>
+        <select id="collector-block-kind" disabled>
+          <option value="auto">恢复自动判定</option>
+          <option value="paragraph">普通自然段</option>
+          <option value="heading-1">标题 1 级（h1）</option>
+          <option value="heading-2">标题 2 级（h2）</option>
+          <option value="heading-3">标题 3 级（h3）</option>
+          <option value="heading-4">标题 4 级（h4）</option>
+          <option value="heading-5">标题 5 级（h5）</option>
+          <option value="heading-6">标题 6 级（h6）</option>
+          <option value="quote">引用文字</option>
+          <option value="pre">保留原样的文本</option>
+        </select>
+        <button class="secondary review-save" id="collector-block-apply">保存结构修正</button>
+      </details>
+      <details id="collector-preview" class="preview-panel">
+        <summary>预览和跨页修正</summary>
+        <label for="collector-seam-page">检查哪一处跨页衔接（填写后一页的序号）</label>
+        <input id="collector-seam-page" type="number" min="2" step="1" value="2" disabled>
+        <label for="collector-join">所选两页的衔接方式</label>
+        <select id="collector-join" disabled>
+          <option value="auto">结构优先判断（不确定时提示）</option>
+          <option value="join">直接连写，不换行</option>
+          <option value="paragraph">另起自然段</option>
+        </select>
+        <p class="preview-hint" id="preview-hint"></p>
+        <textarea id="collector-preview-text" readonly rows="8" spellcheck="false" aria-label="累计文字预览"></textarea>
+      </details>
+    </section>
+    <div id="message" role="status" aria-live="polite"></div>
+    <footer>只采集手动打开、当前可见的阅读内容；不自动翻页或请求未打开的内容。封闭 Shadow DOM、跨源资源和未加载内容可能无法读取，异常会列入审计报告。请遵守平台使用规则。</footer>
+  </main>
+</body>
+</html>

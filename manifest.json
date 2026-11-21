@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "CopyFree - Manual Pages",
+  "short_name": "CopyFree",
+  "version": "1.10.0",
+  "description": "Manual visible-DOM capture with bounded DOM/CSS evidence and structure-aware EPUB, reviewable page joins, JSON backups and local TXT/EPUB exports.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "clipboardWrite",
+    "storage"
+  ],
+  "action": {
+    "default_title": "CopyFree",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

@@ -1,0 +1,130 @@
+"""Synthetic Chromium DOM -> exact evidence -> validated backup -> EPUB export.
+This does NOT emulate Douban's unpublished real DOM or prove source completeness.
+"""
+import base64
+import json
+import subprocess
+import tempfile
+import zipfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+ROOT=Path(__file__).resolve().parents[1]
+TINY_PNG='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLsvAAAAABJRU5ErkJggg=='
+fixture=r'''<!doctype html><html lang="zh-CN"><head><title>深度结构验收</title><style>
+body{font-family:serif;margin:10px}.content{max-width:690px}
+p{font-size:16px;line-height:24px;margin:8px 0;text-indent:2em}
+h2{font-size:32px}p.subtle-title{font-size:25px;font-weight:700;text-indent:0;text-align:center}
+strong.hl{background-color:rgb(255,255,0)}
+#pseudo::before{content:"〖序 空格〗"}#pseudo::after{content:"〔尾〕"}
+#offscreen{position:absolute;left:15000px;top:15000px}
+blockquote{border-left:2px solid gray}
+</style></head><body>
+<nav><p>应排除导航栏</p></nav>
+<main class="content" data-chapter-id="chapter-1">
+  <h2 id="intro">章节标题</h2>
+  <p>普通正文基线：这里有足够长的普通自然段作为相对字号判断标准。</p>
+  <p class="subtle-title"><span>“多余人意识”</span></p>
+  <p data-paragraph-id="para-33" data-evidence="keep-me">段落有 <strong class="hl">黄色加粗文字</strong> 与 <a href="https://example.org/reference?id=7" id="ext-link">安全的外部链接</a>，以及<a href="#footnote-1">脚注</a>。</p>
+  <p id="pseudo">本句前后有 CSS 生成文字。</p>
+  <table><caption>人物关系</caption><thead><tr><th scope="col">人物</th><th>作品</th></tr></thead><tbody><tr><td>太宰治</td><td>人间失格</td></tr></tbody></table>
+  <p><ruby>漢<rt>かん</rt></ruby>字，<sup>上标</sup><sub>下标</sub></p>
+  <blockquote><p>这是一段引文。</p></blockquote>
+  <ul><li>第一条 <em>强调</em></li><li>第二条</li></ul>
+  <figure><img id="sample-image" src="data:image/png;base64,PNGDATA" alt="像素图片"/><figcaption>插图说明</figcaption></figure>
+  <div id="shadow-host"></div>
+  <p id="footnote-1">注释内容。</p>
+  <p><a href="javascript:alert('evil')">危险链接文字应保留，但不可携带可执行地址</a></p>
+  <p id="offscreen">屏幕之外文本绝不可记录</p>
+</main><script>
+const host=document.getElementById('shadow-host');
+const shadow=host.attachShadow({mode:'open'});
+shadow.innerHTML='<p data-hidden="false" style="font-size:16px">开放 Shadow DOM 里的可见文字</p>';
+</script></body></html>'''.replace('PNGDATA',TINY_PNG)
+with sync_playwright() as playwright:
+ browser=playwright.chromium.launch(headless=True,executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+ page=browser.new_page(viewport={'width':1100,'height':2100})
+ page.set_content(fixture)
+ page.wait_for_function("document.querySelector('#sample-image').complete")
+ page.add_script_tag(path=str(ROOT/'capture-structure.js'))
+ result=page.evaluate("captureStructuredPage('screen-strict')")
+ assert result['truncated'] is False, [e for e in result['audit']['events'] if e['severity']=='error']
+ blocks=result['blocks']
+ print('collector blocks:',[(b['kind'],b['text'][:35]) for b in blocks])
+ print('collector audit:',result['audit']['counts'],result['audit']['events'][:8])
+ assert result['audit']['counts']['cssStyles']>=1
+ assert result['audit']['counts']['cssProperties']>200
+ assert '应排除导航栏' not in result['text']
+ assert '屏幕之外' not in result['text']
+ assert '开放 Shadow DOM 里的可见文字' in result['text']
+ assert '〖序 空格〗' in result['text'] and '〔尾〕' in result['text']
+ assert '太宰治\t人间失格' in result['text']
+ heading=next(b for b in blocks if b['text']=='“多余人意识”')
+ assert heading['kind']=='heading',heading
+ para=next(b for b in blocks if '黄色加粗文字' in b['text'])
+ assert para['source']['attrs']['data-evidence']=='keep-me'
+ def nodes(tree):
+  if tree.get('type')=='element':yield tree
+  for child in tree.get('children',[]):yield from nodes(child)
+ strong=next(node for node in nodes(para['contentTree']) if node['tag']=='strong')
+ assert strong['visual']['backgroundColor']=='rgb(255, 255, 0)',strong['visual']
+ assert any(n['tag']=='a' and n['attrs'].get('href')=='#footnote-1' for n in nodes(para['contentTree']))
+ table=next(b for b in blocks if b['kind']=='table')
+ assert any(n['tag']=='th' for n in nodes(table['contentTree']))
+ img=next(n for b in blocks for n in nodes(b['contentTree']) if n['tag']=='img')
+ assert img['media']['encoded'] and img['media']['alt']=='像素图片'
+ ruby=next(b for b in blocks if 'かん' in b['text'])
+ assert any(n['tag']=='ruby' for n in nodes(ruby['contentTree']))
+ assert any(b['kind']=='quote' for b in blocks)
+ assert sum(b['kind']=='list-item' for b in blocks)==2
+ assert any(e['code']=='pseudo-unresolved' for e in result['audit']['events']) is False
+ browser.close()
+
+code=r'''
+const fs=require('fs'),assert=require('node:assert/strict');
+const root=process.argv[1],data=JSON.parse(fs.readFileSync(0,'utf8'));
+const Backup=require(root+'/session-backup.js'),Stitch=require(root+'/stitch.js'),Epub=require(root+'/epub.js');
+const input={version:4,title:data.title,pages:[{text:data.text,title:data.title,blocks:data.blocks,
+  styles:data.styles,audit:data.audit,pageEvidence:data.pageEvidence,
+  sourceUrl:'https://example.test/reader/chapter',capturedAt:1}],createdAt:1};
+const json=Backup.exportJSON(input,'copyfree:test');
+const recovered=Backup.importJSON(json).session;
+assert.deepEqual(recovered.pages[0].blocks.map(b=>b.contentTree),data.blocks.map(b=>b.contentTree),
+  'DOM tree must survive without silent loss');
+assert.deepEqual(recovered.pages[0].styles,data.styles,'all sampled computed styles must survive');
+assert.deepEqual(recovered.pages[0].audit,data.audit,'audit must round-trip');
+const merged=Stitch.merge(recovered.pages);
+assert.equal(merged.text.includes('太宰治\t人间失格'),true);
+const output=Epub.build(merged.blocks,{title:'深度结构验收',date:new Date('2026-11-21T12:00:00Z')});
+assert.equal(output.images,1,JSON.stringify(output.warnings));
+fs.writeFileSync(process.argv[2],output.bytes);
+process.stdout.write(JSON.stringify({backupBytes:json.length,epubBytes:output.bytes.length,
+  blocks:merged.blocks.length,cssStyles:recovered.pages[0].styles.length,
+  warnings:output.warnings}));
+'''
+epub_path=Path(tempfile.gettempdir())/'copyfree_v110_deep_structure.epub'
+result2=subprocess.run(['node','-e',code,str(ROOT),str(epub_path)],input=json.dumps(result,ensure_ascii=False),capture_output=True,text=True)
+if result2.returncode:raise AssertionError(result2.stderr)
+print('Node roundtrip:',result2.stdout)
+with zipfile.ZipFile(epub_path) as z:
+ assert z.testzip() is None
+ files=z.namelist()
+ assert any('images/image-' in name for name in files),files
+ opf=ET.fromstring(z.read('OEBPS/package.opf'))
+ names={'x':'http://www.w3.org/1999/xhtml'}
+ docs=[]
+ for f in files:
+  if f.endswith('.xhtml'):
+   doc=ET.fromstring(z.read(f)); docs.append(doc)
+ assert sum(len(doc.findall('.//x:table',names)) for doc in docs)==1
+ assert sum(len(doc.findall('.//x:td',names)) for doc in docs)>=2
+ assert sum(len(doc.findall('.//x:ruby',names)) for doc in docs)>=1
+ assert sum(len(doc.findall('.//x:rt',names)) for doc in docs)>=1
+ assert sum(len(doc.findall('.//x:img',names)) for doc in docs)==1
+ assert sum(len(doc.findall('.//x:h3',names)) for doc in docs)>=1
+ assert any('css-generated' in z.read(f).decode('utf-8') for f in files if f.endswith('.xhtml'))
+ assert any('yellow' in z.read(f).decode('utf-8') or 'rgb(255, 255, 0)' in z.read(f).decode('utf-8') for f in files if f.endswith('.xhtml'))
+ assert all('javascript:' not in z.read(f).decode('utf-8') for f in files if f.endswith('.xhtml'))
+ assert any('href="#cf-id-' in z.read(f).decode('utf-8') for f in files if f.endswith('.xhtml'))
+ assert b'image/png' in z.read('OEBPS/package.opf')
+ print('PASS: visible DOM + CSS catalog + geometry + pseudo + Shadow DOM + table + ruby + image + safe footnote/link + JSON round-trip + EPUB structure')

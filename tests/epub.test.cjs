@@ -1,0 +1,25 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const os=require('node:os');
+const path=require('node:path');
+const {merge}=require('../stitch.js');
+const {build}=require('../epub.js');
+const b=(kind,text,start=false,end=false)=>({kind,text,startsMidParagraph:start,endsMidParagraph:end});
+const pages=[
+  {blocks:[b('heading','\u7b2c\u4e00\u7ae0'),b('paragraph','\u8fd9\u662f\u6b63\u6587\u7684\u524d\u534a',false,true)]},
+  {blocks:[b('paragraph','\u540e\u534a\u3002'),b('paragraph','\u53ea\u662f\u4e00\u5207\u90fd\u5c06\u901d\u53bb\u3002')]},
+  {blocks:[b('heading','\u7b2c\u4e8c\u7ae0 <\uff06>'),b('paragraph','\u53ea\u662f\u4e00\u5207\u90fd\u5c06\u901d\u53bb\u3002'),b('paragraph','\u8bd7\u7684\u7b2c\u4e00\u884c\n\u8bd7\u7684\u7b2c\u4e8c\u884c')]}
+];
+const merged=merge(pages);
+assert.equal(merged.text,'\u7b2c\u4e00\u7ae0\n\u8fd9\u662f\u6b63\u6587\u7684\u524d\u534a\u540e\u534a\u3002\n\u53ea\u662f\u4e00\u5207\u90fd\u5c06\u901d\u53bb\u3002\n\u7b2c\u4e8c\u7ae0 <\uff06>\n\u53ea\u662f\u4e00\u5207\u90fd\u5c06\u901d\u53bb\u3002\n\u8bd7\u7684\u7b2c\u4e00\u884c\n\u8bd7\u7684\u7b2c\u4e8c\u884c');
+const original=JSON.stringify(merged.blocks);
+const epub=build(merged.blocks,{title:'\u8bd5\u9a8c & <Book> "\u4eba\u95f4\u5931\u683c"',author:'\u4f5c\u8005 <A&B>',identifier:'urn:uuid:123e4567-e89b-42d3-a456-426614174000',date:new Date('2026-11-21T08:00:00.000Z')});
+assert.equal(epub.chapters,2);
+assert.equal(JSON.stringify(merged.blocks),original,'EPUB export must never mutate original blocks');
+assert.equal(epub.bytes.constructor,Uint8Array);
+assert.ok(epub.bytes.length>1400);
+assert.equal(Buffer.from(epub.bytes.subarray(0,4)).toString('hex'),'504b0304');
+const out=path.join(os.tmpdir(),'copyfree-test-output.epub');
+fs.writeFileSync(out,epub.bytes);
+console.log('PASS: EPUB export chapter split, strict no dedup, merged paragraphs, preserved original data. '+out);

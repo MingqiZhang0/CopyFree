@@ -1,0 +1,65 @@
+CopyFree v1.10.0 TEST REPORT
+============================
+Date: 2026-11-21
+Runtime: Node v22.16.0, Debian Chromium 144.0.7559.96, Python Playwright, lxml.
+All tests below are reproducible in the delivered source folder.
+
+JS STATIC SYNTAX
+----------------
+PASS: node --check on capture-structure.js, evidence-codec.js, extract.js,
+      stitch.js, session-backup.js, epub.js, popup.js.
+
+NODE UNIT / INTEGRATION — 7/7 PASS
+----------------------------------
+  tests/css_compression.test.cjs
+    14,000 CSS properties gzip->backup->restore exact equality, invalid payload.
+  tests/epub.test.cjs
+    chapter split, no dedup, page joins, EPUB export.
+  tests/popup_flow.test.cjs
+    capture, persistence, popup controls, EPUB, seam edits, undo/clear.
+  tests/resilience.test.cjs
+    duplicate and gap warnings, failed writes rollback, backward compatibility.
+  tests/stitch.test.cjs
+    11 seam-related/append-only regression checks.
+  tests/structure.test.cjs
+    heading levels, inline style, provenance, backup roundtrip.
+  tests/titlepage.test.cjs
+    book metadata and title-page semantics.
+
+CHROMIUM/PYTHON INTEGRATION — 8/8 PASS
+--------------------------------------
+  tests/browser_dom.py
+    current-reader page selection and visible DOM, headings, ruby, list/quote.
+  tests/browser_clipping.py
+    scrolled/clipped content not recorded, boundary flags.
+  tests/browser_typography.py
+    five CSS-only headings (including nested span) with scaling; EPUB TOC.
+  tests/browser_popup.py
+    popup UI and actual EPUB after heading manual override and reversal.
+  tests/browser_deep_structure.py
+    14 blocks, 35 computed CSS styles (14,350 properties), table/cells,
+    two CSS pseudo-generated strings including spaces, open Shadow DOM,
+    origin-clean PNG, highlighted nested text, ruby, safe external/internal
+    links and javascript: URL rejection, JSON backup -> EPUB.
+  tests/browser_reader_pagination.py
+    current page, page number, clipped characters, loose inline text,
+    display:contents, closed-shadow uncertainty audit.
+  tests/browser_titlepage_structure.py
+    separate book-title/subtitle/author/translator/publisher/copyright blocks.
+  tests/epub_integrity.py
+    generated EPUB: 5/5 ZIP CRC, first uncompressed mimetype,
+    XML/XHTML/OPF/NCX parse, manifest, spine, NAV targets and anchors.
+
+IMPORTANT LIMITATIONS — NOT PASSED / NOT RUN
+--------------------------------------------
+1. Official W3C EPUBCheck conformance: NOT RUN (program not available here).
+2. Authenticated real Douban reader capture: NOT RUN (no DOM sample available).
+3. Publisher original book completeness: NOT PROVEN by available-page tests.
+4. Microsoft Edge GUI: NOT independently tested.
+5. Some media, CSS counter-generated content, closed Shadow DOM,
+   inaccessible frame, virtualized hidden page, CSS background image and
+   dynamic Canvas/DRM-protected rendering remain outside the confirmed scope.
+
+The browser tests use constructed DOM fixtures, not the actual Douban DOM.
+The sample uploaded 人间失格.epub was a previous version's exported artifact;
+it does not reveal the original HTML, CSS or page-to-source associations.

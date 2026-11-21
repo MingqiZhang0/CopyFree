@@ -1,0 +1,25 @@
+# Local secrets and user reading material: NEVER commit session content
+.env
+.env.*
+*.local
+*.epub
+*.mobi
+*.azw
+*.azw3
+*.pdf
+*.json.bak
+*session-backup*.json
+*copyfree-audit*.json
+*user-sample*
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+coverage/
+dist/
