@@ -17,7 +17,8 @@ p{font-size:16px;line-height:24px;margin:8px 0;text-indent:2em}
 h2{font-size:32px}p.subtle-title{font-size:25px;font-weight:700;text-indent:0;text-align:center}
 strong.hl{background-color:rgb(255,255,0)}
 #pseudo::before{content:"〖序 空格〗"}#pseudo::after{content:"〔尾〕"}
-#pseudo strong::before{content:"HIDDEN GENERATED";display:none}
+#counter::before{content:counter(chapter);font-weight:900}
+  #pseudo strong::before{content:"HIDDEN GENERATED";display:none}
 #offscreen{position:absolute;left:15000px;top:15000px}
 blockquote{border-left:2px solid gray}
 </style></head><body>
@@ -27,7 +28,8 @@ blockquote{border-left:2px solid gray}
   <p>普通正文基线：这里有足够长的普通自然段作为相对字号判断标准。</p>
   <p class="subtle-title"><span>“多余人意识”</span></p>
   <p data-paragraph-id="para-33" data-evidence="keep-me">段落有 <strong class="hl">黄色加粗文字</strong> 与 <a href="https://example.org/reference?id=7" id="ext-link">安全的外部链接</a>，以及<a href="#footnote-1">脚注</a>。</p>
-  <p id="pseudo">本句前后有 <strong>CSS</strong> 生成文字。</p>
+  <p id="counter">计数器证据。</p>
+    <p id="pseudo">本句前后有 <strong>CSS</strong> 生成文字。</p>
   <table><caption>人物关系</caption><thead><tr><th scope="col">人物</th><th>作品</th></tr></thead><tbody><tr><td>太宰治</td><td>人间失格</td></tr></tbody></table>
   <p><ruby>漢<rt>かん</rt></ruby>字，<sup>上标</sup><sub>下标</sub></p>
   <blockquote><p>这是一段引文。</p></blockquote>
@@ -87,7 +89,10 @@ with sync_playwright() as playwright:
  assert any(n['tag']=='ruby' for n in nodes(ruby['contentTree']))
  assert any(b['kind']=='quote' for b in blocks)
  assert sum(b['kind']=='list-item' for b in blocks)==2
- assert any(e['code']=='pseudo-unresolved' for e in result['audit']['events']) is False
+ counter=next(b['contentTree']['pseudoBefore'] for b in blocks if b['contentTree']['attrs'].get('id')=='counter')
+ assert counter['raw']=='counter(chapter)' and counter['rendered'] is False
+ assert result['styles'][counter['styleId']]['font-weight']=='900'
+ assert any(e['code']=='pseudo-unresolved' for e in result['audit']['events'])
  browser.close()
 
 code=r'''

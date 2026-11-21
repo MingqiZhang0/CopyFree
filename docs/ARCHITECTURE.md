@@ -64,7 +64,7 @@ clip rectangle and uncertainty or exclusions when relevant. Page counts describe
 examined text nodes, not total source coverage. Older backups omit the optional
 fields and import through the same formats.
 
-The popup's current-page diagnostic performs a manual capture in memory and
+The maintenance panel's current-page diagnostic performs a manual capture in memory and
 displays a separate allowlisted summary. Only a subsequent download click writes
 that summary to disk. It contains no source text, node paths, event details,
 URLs, attributes, CSS values, resource payloads, or session fingerprints.
@@ -79,3 +79,26 @@ The extension is intentionally not a page-turner, crawler or DRM bypass. Opaque 
 - W3C EPUB 3.3 and EPUBCheck: semantic conformance vs ad hoc ZIP integrity.
 
 Do not copy third-party source without license review; there is no explicit license attached to CopyFree in this handoff.
+
+## P1-B popup and evidence
+
+The default popup displays the saved-page count and four operations. Possible
+repeat captures and numbering gaps are recorded in the page's review warnings
+and the requested capture is appended. This preserves repeated source text and
+lets maintenance inspect warnings after the fact. A local storage failure
+rolls back the pending append.
+
+With the action popup open, inspect the popup and run
+`CopyFreeOpenMaintenance()` in its DevTools console. This reveals the
+existing backup, import, diagnostic, metadata, undo, clear and manual review
+controls for that popup instance. All of these operations use the active
+session and its existing validation.
+
+Visible DOM text leaves can carry an optional zero-based `composedIndex`
+from the immediate traversal parent, including assigned slot nodes. The index
+counts all children encountered in that traversal, including ones omitted
+from the resulting evidence tree. CSS-generated leaves have their own source
+markers. Unresolved computed pseudo-element expressions retain a CSS
+dictionary reference and an audit event. Their rendered glyphs and rectangles
+remain unknown. Oversized expressions abort capture before storage. Both
+changes fit the v4 format. Existing v2/v3/v4 records retain their evidence.

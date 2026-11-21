@@ -17,19 +17,18 @@
   <main class="app">
     <header class="head">
       <img class="logo" src="icons/icon48.png" width="42" height="42" alt="">
-      <div class="heading"><h1>复制自由</h1><p>可审计的 DOM/CSS 结构采集 · EPUB 重建</p></div>
-      <span class="version">v1.10</span>
+      <div class="heading"><h1>复制自由</h1></div>
     </header>
     <section class="session" aria-label="当前阅读记录">
       <div class="session-row"><strong>当前阅读记录</strong><span id="collector-count">0 页</span></div>
       <div class="meta" id="collector-meta">尚未记录页面</div>
       <button class="primary" id="record-page">+ 记录当前页</button>
-      <p class="hint">手动翻页，每页记录一次。同时保存可见正文的 DOM 子树、计算 CSS、几何证据和资源记录；不自动翻页、不删字、不去重。不确定的衔接可人工核对。</p>
       <div class="button-grid export-grid">
         <button class="secondary" id="collector-copy">复制全部</button>
         <button class="secondary" id="collector-export">导出 TXT</button>
         <button class="secondary" id="collector-epub">&#23548;&#20986; EPUB</button>
       </div>
+      <div id="maintenance" hidden>
       <details class="ebook-panel" id="ebook-settings">
         <summary>&#30005;&#23376;&#20070;&#20449;&#24687;&#65288;&#21487;&#36873;&#65289;</summary>
         <label for="ebook-title">&#20070;&#21517;</label>
@@ -40,7 +39,6 @@
       </details>
       <details class="backup-panel" id="backup-panel">
         <summary>记录备份与恢复</summary>
-        <p class="hint">JSON 备份保留所采集的 DOM 结构、完整计算 CSS 字典、元素几何、资源信息、人工结构修正和跨页证据；恢复前会确认是否覆盖当前记录。</p>
         <div class="button-grid minor">
           <button class="secondary" id="collector-backup">导出 JSON 备份</button>
           <button class="secondary" id="collector-audit-report">导出采集/导出审计报告</button>
@@ -50,7 +48,6 @@
       </details>
       <details class="backup-panel">
         <summary>当前页可见性诊断</summary>
-        <p class="hint">预览和下载仅包含区域几何、计数和事件类型。诊断不会添加记录。</p>
         <button id="diagnose-page" class="secondary">诊断当前页</button>
         <label for="diagnostic-preview">脱敏诊断预览</label>
         <textarea id="diagnostic-preview" readonly rows="7"></textarea>
@@ -62,7 +59,6 @@
       </div>
       <details id="collector-block-editor" class="review-panel">
         <summary>逐块核对标题与正文层级</summary>
-        <p class="hint">自动判断仅作建议。可选任何已记录页面和文本块，人工改为标题或正文；不会改变原文字符或原始 DOM 证据。</p>
         <div class="review-grid">
           <label for="collector-block-page">第几页</label>
           <input id="collector-block-page" type="number" min="1" step="1" value="1" disabled>
@@ -98,9 +94,9 @@
         <p class="preview-hint" id="preview-hint"></p>
         <textarea id="collector-preview-text" readonly rows="8" spellcheck="false" aria-label="累计文字预览"></textarea>
       </details>
+      </div>
     </section>
     <div id="message" role="status" aria-live="polite"></div>
-    <footer>只采集手动打开、当前可见的阅读内容；不自动翻页或请求未打开的内容。封闭 Shadow DOM、跨源资源和未加载内容可能无法读取，异常会列入审计报告。请遵守平台使用规则。</footer>
   </main>
 </body>
 </html>

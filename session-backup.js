@@ -64,6 +64,8 @@
     if(value.type==='text'||value.type==='generated') {
       if(typeof value.text!=='string'||value.text.length>160000)throw new Error('DOM 文本无效');
       const n={type:value.type,text:value.text};
+      if(value.type==='text'&&Number.isSafeInteger(value.composedIndex)&&value.composedIndex>=0)
+        n.composedIndex=value.composedIndex;
       if(value.type==='generated')n.source=asText(value.source,25);
       if(value.clippedBefore===true)n.clippedBefore=true;
       if(value.clippedAfter===true)n.clippedAfter=true;

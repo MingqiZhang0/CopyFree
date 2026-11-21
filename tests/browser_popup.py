@@ -17,6 +17,9 @@ with sync_playwright() as p:
     mock='''() => {
       window.confirm=()=>true;
       window.__recorded=0;
+      Object.defineProperty(navigator,'clipboard',{value:{
+        writeText:async text=>{window.__copied=text;}
+      }});
       const storage={};window.__storage=storage;
       window.chrome={
         tabs:{query:async()=>[{id:7,url:'https://read.douban.com/reader/book123',title:'Fixture Book'}]},
@@ -50,6 +53,17 @@ with sync_playwright() as p:
     page.locator('#record-page').click()
     page.wait_for_timeout(300)
     assert page.locator('#collector-count').inner_text()=='1 页',page.locator('#message').inner_text()
+    assert page.locator('button:visible').evaluate_all('(buttons)=>buttons.map(b=>b.id)') == [
+        'record-page', 'collector-copy', 'collector-export', 'collector-epub']
+    page.locator('#collector-copy').click()
+    expect(page.locator('#message')).to_contain_text('1')
+    assert page.evaluate('window.__copied') == next(iter(
+        page.evaluate('window.__storage').values()))['pages'][0]['text']
+    with page.expect_download() as txt:
+        page.locator('#collector-export').click()
+    assert txt.value.suggested_filename.endswith('.txt')
+    assert Path(txt.value.path()).read_text(encoding='utf-8-sig') == page.evaluate('window.__copied')
+    page.evaluate('CopyFreeOpenMaintenance()')
     # Manual structural correction must persist and be reversible.
     page.locator('#collector-block-editor').evaluate('(el)=>el.open=true')
     page.locator('#collector-block-kind').select_option('heading-3')

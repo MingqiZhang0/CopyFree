@@ -131,7 +131,7 @@ milestone's capture scope.
 ### Manual authenticated-reader diagnosis
 
 1. Open the affected page yourself in the authorized reader.
-2. Open CopyFree and expand **当前页可见性诊断**. Click **诊断当前页**.
+2. Open CopyFree, run `CopyFreeOpenMaintenance()` in the popup DevTools console and expand **当前页可见性诊断**. Click **诊断当前页**.
 3. Review the redacted JSON preview. Click **下载脱敏 JSON** to save the same
    summary. It does not append a page or modify an existing session.
 4. Share the preview or file only if appropriate. For a reproducible mismatch,
@@ -169,3 +169,17 @@ For a DOM fixture, assert **all** of these where applicable:
 7. ZIP/XML checks; official EPUBCheck separately if available.
 
 Do not retroactively mark missing checks as passed. A regression suite that only tests export success is insufficient.
+
+## P1-B regressions
+
+- `browser_popup.py` asserts the four visible buttons before entering
+  maintenance and exercises record, EPUB export, heading overrides, restore
+  validation and the redacted diagnostic with mocked extension APIs.
+- `browser_deep_structure.py` checks the original composed positions of text
+  leaves around an inline element. It round-trips the evidence tree and CSS
+  dictionary through v4 and checks generated EPUB text, anchors and resources.
+  P1-A returned an unresolved counter expression without its CSS dictionary
+  reference. The fixture checks that the new reference survives and that the
+  literal counter expression stays out of captured text.
+- `resilience.test.cjs` checks that repeat and gap evidence is saved without
+  confirmation and a failed append still rolls back.

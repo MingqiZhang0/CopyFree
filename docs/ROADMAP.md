@@ -38,6 +38,18 @@ still needs a user-triggered diagnostic from an affected current page.
 
 **P1 exit criteria:** independently reproducible fixtures for all changed cases, unchanged raw-text order, safe output, storage roundtrip, explicit unknowns.
 
+### P1-B implementation and open validation
+
+The normal popup exposes four operations. Maintenance retains the existing
+diagnostics and recovery path. Captured text leaves have optional composed
+positions and unresolved pseudo-elements retain their computed style reference.
+
+Next, prove top-document clipping and occlusion for same-origin embedded
+readers before enabling frame capture. Include nontrivial transforms,
+nested scrollports, and an inaccessible-frame negative case. Profile storage
+and latency over long synthetic sessions. Authenticated reader and Edge GUI
+checks remain open.
+
 ## P2: EPUB reconstruction fidelity
 
 - Verify chapter topology, TOC nesting, reading order, link/footnote resolution, images and semantic structure across multi-page captures.
