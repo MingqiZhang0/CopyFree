@@ -72,6 +72,33 @@ document.querySelector('#slot-host').attachShadow({mode:'open'}).innerHTML='Shad
     ambiguous=page.evaluate("captureStructuredPage('screen-strict')")
     assert ambiguous['truncated'] and not ambiguous['text']
     assert ambiguous['pageEvidence']['region']['method']=='ambiguous-marker'
+    page.set_content("""
+      <main><p>Top document control</p>
+      <div id="frame-scroll" style="width:240px;height:110px;overflow:auto">
+        <div style="height:50px"></div>
+        <iframe id="nested" style="width:180px;height:100px"
+          srcdoc="<p>Nested host text</p><iframe srcdoc='Nested text'></iframe>"></iframe>
+        <div style="height:120px"></div>
+      </div>
+      <iframe id="opaque" sandbox srcdoc="<p>Protected frame text</p>"
+        style="position:absolute;left:320px;top:60px;width:80px;height:40px"></iframe>
+      <iframe id="rotated" srcdoc="<p>Rotated frame text</p>"
+        style="position:absolute;left:460px;top:60px;width:80px;height:40px;transform:rotate(8deg)"></iframe>
+      <div style="position:absolute;left:310px;top:45px;width:120px;height:80px;background:rgb(30,30,30)"></div>
+      </main>
+    """)
+    page.add_script_tag(path=str(root / 'capture-structure.js'))
+    frames=page.evaluate("captureStructuredPage('screen-strict')")
+    assert frames['text']=='Top document control'
+    reports={event['path'].rsplit('#',1)[-1]: event['detail'] for event in frames['audit']['events']
+             if event['code']=='iframe-not-captured'}
+    assert 'same-origin-document; partially-clipped' in reports['nested'], reports
+    assert 'document-unavailable; occluded' in reports['opaque'], reports
+    assert 'same-origin-document; exposure-uncertain' in reports['rotated'], reports
+    page.locator('#frame-scroll').evaluate('(el)=>{el.scrollTop=el.scrollHeight}')
+    scrolled_frames=page.evaluate("captureStructuredPage('screen-strict')")
+    assert any('#nested' in event['path'] and 'partially-clipped' not in event['detail']
+               for event in scrolled_frames['audit']['events'] if event['code']=='iframe-not-captured'), scrolled_frames['audit']
     browser.close()
 
 subprocess.run(['node','-e',r"""

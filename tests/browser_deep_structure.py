@@ -16,7 +16,7 @@ body{font-family:serif;margin:10px}.content{max-width:690px}
 p{font-size:16px;line-height:24px;margin:8px 0;text-indent:2em}
 h2{font-size:32px}p.subtle-title{font-size:25px;font-weight:700;text-indent:0;text-align:center}
 strong.hl{background-color:rgb(255,255,0)}
-#pseudo::before{content:"〖序 空格〗"}#pseudo::after{content:"〔尾〕"}
+#pseudo::before{content:"〖序 空格〗" / "ACCESSIBLE ALTERNATIVE"}#pseudo::after{content:"〔尾〕"}
 #counter::before{content:counter(chapter);font-weight:900}
   #pseudo strong::before{content:"HIDDEN GENERATED";display:none}
 #offscreen{position:absolute;left:15000px;top:15000px}
@@ -70,6 +70,7 @@ with sync_playwright() as playwright:
  assert all('HIDDEN GENERATED' not in json.dumps(b) for b in blocks)
  assert '开放 Shadow DOM 里的可见文字' in result['text']
  assert '〖序 空格〗' in result['text'] and '〔尾〕' in result['text']
+ assert 'ACCESSIBLE ALTERNATIVE' not in result['text']
  assert '太宰治\t人间失格' in result['text']
  heading=next(b for b in blocks if b['text']=='“多余人意识”')
  assert heading['kind']=='heading',heading

@@ -11,6 +11,7 @@
   <script src="stitch.js" defer></script>
   <script src="session-backup.js" defer></script>
   <script src="epub.js" defer></script>
+  <script src="session-store.js" defer></script>
   <script src="popup.js" defer></script>
 </head>
 <body>
@@ -28,7 +29,16 @@
         <button class="secondary" id="collector-export">导出 TXT</button>
         <button class="secondary" id="collector-epub">&#23548;&#20986; EPUB</button>
       </div>
+      <details class="backup-panel" id="backup-panel">
+        <summary>记录备份与恢复</summary>
+        <div class="button-grid minor">
+          <button class="secondary" id="collector-backup">导出 JSON 备份</button>
+          <button class="secondary" id="collector-import">从 JSON 恢复</button>
+        </div>
+        <input id="collector-import-file" type="file" accept=".json,application/json" hidden>
+      </details>
       <div id="maintenance" hidden>
+          <button class="secondary" id="collector-audit-report">导出采集/导出审计报告</button>
       <details class="ebook-panel" id="ebook-settings">
         <summary>&#30005;&#23376;&#20070;&#20449;&#24687;&#65288;&#21487;&#36873;&#65289;</summary>
         <label for="ebook-title">&#20070;&#21517;</label>
@@ -36,15 +46,6 @@
         <label for="ebook-author">&#20316;&#32773;</label>
         <input id="ebook-author" type="text" maxlength="160" autocomplete="off" placeholder="&#21487;&#30041;&#31354;"/>
         <p id="ebook-detected-meta" class="detected-meta" hidden></p>
-      </details>
-      <details class="backup-panel" id="backup-panel">
-        <summary>记录备份与恢复</summary>
-        <div class="button-grid minor">
-          <button class="secondary" id="collector-backup">导出 JSON 备份</button>
-          <button class="secondary" id="collector-audit-report">导出采集/导出审计报告</button>
-          <button class="secondary" id="collector-import">从 JSON 恢复</button>
-        </div>
-        <input id="collector-import-file" type="file" accept=".json,application/json" hidden>
       </details>
       <details class="backup-panel">
         <summary>当前页可见性诊断</summary>

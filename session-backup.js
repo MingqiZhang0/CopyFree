@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
   const FORMAT='copyfree-session/v4';
-  const MAX_PAGES=300,MAX_CHARS=400000,MAX_JSON=12*1024*1024;
+  const MAX_PAGES=300,MAX_CHARS=400000;
   const marks=new Set(['strong','em','code','sub','sup','s','u','ruby','rt']);
   function plain(x) {return Boolean(x && typeof x==='object' && !Array.isArray(x));}
   function asText(value,max) {return typeof value==='string'?value.slice(0,max):'';}
@@ -31,9 +31,10 @@
       ...(Number.isInteger(x.styleId)&&x.styleId>=0&&x.styleId<360?{styleId:x.styleId}:{}),
       ...(plain(x.visual)?{visual:styleOf(x.visual)}:{}),
       ...(Array.isArray(x.rects)?{rects:rectsOf(x.rects)}:{}),
-      ...(x.shadowHost===true?{shadowHost:true}:{})})):[];
+      ...(typeof x.shadowHost==='boolean'?{shadowHost:x.shadowHost}:{})})):[];
     return {tag:asText(obj.tag,32),classes:asText(obj.classes,160),path:asText(obj.path,1250),
       ancestors,
+      ...(typeof obj.kind==='string'?{kind:asText(obj.kind,32)}:{}),
       attrs:attrsOf(obj.attrs),paragraphId:asText(obj.paragraphId,150)||null,
       chapterId:asText(obj.chapterId,150)||null,
       ...(Number.isInteger(obj.headingLevel)&&obj.headingLevel>=1&&obj.headingLevel<=6?
@@ -263,8 +264,6 @@
   function validateSession(data) {
     if(!plain(data)||!Array.isArray(data.pages)||data.pages.length>MAX_PAGES)throw new Error('备份页面数量无效');
     if(data.pages.some(p=>!p||typeof p.text!=='string'))throw new Error('备份正文缺失');
-    const size=data.pages.reduce((n,p)=>n+p.text.length,0);
-    if(size>MAX_CHARS)throw new Error('备份超过本地记录容量限制');
     const pages=data.pages.map(pageOf);
     const result={version:4,title:asText(data.title,300),pages,
       createdAt:Number.isFinite(data.createdAt)?data.createdAt:Date.now()};
@@ -276,16 +275,15 @@
     }
     if(plain(data.epubMeta))result.epubMeta={title:asText(data.epubMeta.title,200),
       author:asText(data.epubMeta.author,160)};
-    if(JSON.stringify(result).length>7*1024*1024)throw new Error('结构证据达到本地安全容量上限，请先备份并分卷记录');
     return result;
   }
   function exportJSON(session,sourceKey) {
     const safe=validateSession(session);
     return JSON.stringify({format:FORMAT,exportedAt:new Date().toISOString(),
-      sourceKey:asText(sourceKey,2000),session:safe},null,2);
+      sourceKey:asText(sourceKey,2000),session:safe});
   }
   function importJSON(text) {
-    if(typeof text!=='string'||text.length>MAX_JSON)throw new Error('备份文件过大或格式错误');
+    if(typeof text!=='string')throw new Error('备份文件过大或格式错误');
     let input;
     try{input=JSON.parse(text);}catch(_){throw new Error('备份不是有效 JSON');}
     if(!plain(input)||![FORMAT,'copyfree-session/v3','copyfree-session/v2'].includes(input.format))

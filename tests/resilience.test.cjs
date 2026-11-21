@@ -31,6 +31,10 @@ const ctx={
    static createObjectURL(){return 'blob:x';}static revokeObjectURL(){}},Blob,TextEncoder,setTimeout,console,
  confirm:()=>answer
 };
+ctx.CopyFreeStore={
+ load:async key=>(await ctx.chrome.storage.local.get(key))[key],
+ write:async(key,previous,next)=>ctx.chrome.storage.local.set({[key]:next})
+};
 vm.createContext(ctx);
 for(const src of ['extract.js','capture-structure.js','evidence-codec.js','stitch.js','session-backup.js','epub.js','popup.js']){
   vm.runInContext(fs.readFileSync(path.join(root,src),'utf8'),ctx);

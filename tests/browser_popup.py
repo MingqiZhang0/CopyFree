@@ -21,6 +21,8 @@ with sync_playwright() as p:
         writeText:async text=>{window.__copied=text;}
       }});
       const storage={};window.__storage=storage;
+      window.CopyFreeStore={load:async key=>storage[key],
+        write:async(key,previous,next)=>{storage[key]=next;}};
       window.chrome={
         tabs:{query:async()=>[{id:7,url:'https://read.douban.com/reader/book123',title:'Fixture Book'}]},
         scripting:{executeScript:async(options)=>{

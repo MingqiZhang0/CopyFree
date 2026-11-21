@@ -179,6 +179,28 @@ function captureStructuredPage(mode) {
       return 'occluded';
     return complex||hits.some(el=>!ancestors.has(el))?'uncertain':'visible';
   }
+  // Host geometry is available in top-document coordinates. It does not
+  // establish the visibility of text inside the embedded browsing context.
+  function auditFrame(el) {
+    if(!onScreen(el)||getComputedStyle(el).visibility!=='visible')return;
+    const layout=layoutFor(el), rect=el.getBoundingClientRect();
+    const {clip}=layout;
+    const left=Math.max(rect.left,clip.left), top=Math.max(rect.top,clip.top);
+    const right=Math.min(rect.right,clip.right), bottom=Math.min(rect.bottom,clip.bottom);
+    const width=right-left,height=bottom-top;
+    const transformed=layout.complex||getComputedStyle(el).transform!=='none';
+    let status='exposure-uncertain';
+    if(!transformed) {
+      if(width<=0||height<=0)status='clipped';
+      else if(visibilityOf(rect,{...layout,ancestors:new Set([...layout.ancestors,el])},true)==='occluded')
+        status='occluded';
+      else if(width<rect.width||height<rect.height)status='partially-clipped';
+    }
+    const access=el.contentDocument?'same-origin-document':'document-unavailable';
+    warn('iframe-not-captured',pathFor(el),access+'; '+status+
+      '; host intersection '+[left,top,Math.max(0,width),Math.max(0,height)].map(round).join(','));
+    audit.counts.unsupported++;
+  }
   const range=document.createRange();
   const capturedTextNodes=new WeakSet();
   function visibleText(node) {
@@ -274,10 +296,14 @@ function captureStructuredPage(mode) {
       return null;
     }
     const styleId=registerResolvedCSS(st,pathFor(el)+'::'+position);
-    // A computed content string may contain multiple CSS string tokens; only
-    // decode fully quoted, deterministic text. No eval, url(), counters, attr().
-    const tokens=[...raw.matchAll(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g)];
-    if(!tokens.length||raw.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g,'').trim()) {
+    // Slash separates accessibility alternatives from visual content.
+    // Split only outside quoted strings and require a purely textual prefix.
+    const strings=/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g;
+    const syntax=raw.replace(strings,token=>' '.repeat(token.length));
+    const slash=syntax.indexOf('/');
+    const visualContent=slash<0?raw:raw.slice(0,slash);
+    const tokens=[...visualContent.matchAll(strings)];
+    if(!tokens.length||(slash<0?syntax:syntax.slice(0,slash)).trim()) {
       warn('pseudo-unresolved',pathFor(el),position+': '+raw);audit.counts.unsupported++;
       return {position,raw,rendered:false,styleId};
     }
@@ -340,7 +366,8 @@ function captureStructuredPage(mode) {
     if(node.nodeType!==1)return null;
     const el=node;
     if(decorative(el)) {audit.counts.excluded++;
-      if(['iframe','video','audio','object','embed'].includes(tag(el))){
+      if(tag(el)==='iframe')auditFrame(el);
+      else if(['video','audio','object','embed'].includes(tag(el))){
         warn('interactive-resource-not-captured',pathFor(el),tag(el)+' requires an explicit capture pathway');audit.counts.unsupported++;}
       return null;}
     if(!onScreen(el))return null;
@@ -410,7 +437,8 @@ function captureStructuredPage(mode) {
       warn('opaque-custom-element',pathFor(el),'Cannot inspect a possible closed Shadow DOM');audit.counts.unsupported++;
     }
     if(decorative(el)) {
-      if(['iframe','video','audio','object','embed'].includes(tag(el))){
+      if(tag(el)==='iframe')auditFrame(el);
+      else if(['video','audio','object','embed'].includes(tag(el))){
         warn('interactive-resource-not-captured',pathFor(el),tag(el)+' requires an explicit capture pathway');audit.counts.unsupported++;}
       return;
     }

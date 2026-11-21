@@ -10,7 +10,7 @@ chrome.scripting.executeScript -> captureStructuredPage('screen-strict')
   | top document only; selected visible reading subtree
   | blocks + contentTree + styles + geometry + image evidence + audit
   v
-popup.js append page in chrome.storage.local
+popup.js append page in extension-origin IndexedDB
   | session version 4; optional JSON backup (session-backup.js)
   | styles compression via evidence-codec.js
   v
@@ -35,8 +35,7 @@ epub.js: strict escaped XHTML, safe supported semantics, manifest/spine/nav
 
 ## Current explicit budgets
 
-- Up to 300 pages / 400,000 captured characters per session.
-- ~7 MiB local stored JSON safe size per session.
+- Up to 300 pages per session, with browser-managed IndexedDB storage capacity.
 - Capture ceilings: 3,500 elements, 160,000 inspected characters, 360 distinct computed CSS styles, ~2.8 MB structure evidence per page, max 6 embedded images / ~1.2 MB total PNG.
 - Verify actual constant definitions before changing any budget; warn or abort explicitly, never silently truncate source text.
 
@@ -90,7 +89,7 @@ rolls back the pending append.
 
 With the action popup open, inspect the popup and run
 `CopyFreeOpenMaintenance()` in its DevTools console. This reveals the
-existing backup, import, diagnostic, metadata, undo, clear and manual review
+existing diagnostic, metadata, undo, clear and manual review
 controls for that popup instance. All of these operations use the active
 session and its existing validation.
 
@@ -111,3 +110,31 @@ typography scoring and after explicit heading and blockquote handling.
 The block records the reader-class inference with medium confidence.
 The captured text, source attributes and content tree continue through
 session v4 unchanged. The existing EPUB quote renderer emits a blockquote.
+
+## P1-C transactional local storage
+
+The popup reads session metadata and ordered page records from extension-origin
+IndexedDB. Each append writes one page and one header in a strict-durability
+transaction. In-place review changes write the affected page. Replacing or
+clearing a session is transactional. Revision checks reject stale popup
+writes. Pages are not serialized or recompressed as part of the append.
+The popup currently loads the full record on open and export.
+
+The former local-storage value is a lazy migration source. IndexedDB becomes
+authoritative at the first successful commit. Best-effort removal of the
+legacy value follows the commit. An empty header prevents a retained legacy
+value from reappearing after clear. No new permission is required.
+
+The portable archive remains v4 JSON, and v2/v3 import remains supported.
+Export uses compact JSON and retains the existing per-page validation.
+Aggregate text and JSON size limits inherited from chrome.storage.local are
+removed. The 300-page count and bounded per-page capture remain. Backup and
+import use in-memory JSON, so browser string and available heap limits still
+apply. An import is validated before its transaction starts.
+
+The frame audit uses top-document host bounds and reports simple clipping or
+opaque cover where detectable. Frame contents remain excluded, including
+same-origin descendants. Visual quoted CSS content before an accessibility
+alternative is emitted once, with the computed expression retained in evidence.
+
+The collapsed backup and restore section is available directly in the popup.

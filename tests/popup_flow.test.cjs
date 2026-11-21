@@ -32,7 +32,9 @@ const chrome={
 };
 const fakeUrl=class extends URL {static createObjectURL(blob){downloads.push({blob});return 'blob:unit';}static revokeObjectURL(){}};
 const context={document,chrome,navigator:{clipboard:{writeText:async t=>{clipboard.text=t;}}},
- URL:fakeUrl,Blob,TextEncoder,setTimeout,console,confirm:()=>true};
+ CopyFreeStore:{load:async key=>storage[key],write:async(key,previous,next)=>{
+   if(next.pages.length)storage[key]=next;else delete storage[key];
+ }}, URL:fakeUrl,Blob,TextEncoder,setTimeout,console,confirm:()=>true};
 vm.createContext(context);
 vm.runInContext(fs.readFileSync(path.join(src,'extract.js'),'utf8'),context);
 vm.runInContext(fs.readFileSync(path.join(src,'capture-structure.js'),'utf8'),context);

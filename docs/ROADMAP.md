@@ -77,3 +77,12 @@ The targeted correction and Chromium reproduction are documented in
 [the test matrix](TEST_MATRIX.md). Keep child frames disabled pending reliable
 top-viewport mapping. Counter recovery, long-session profiling, authenticated
 reader, real extension popup, and manual pagination comparisons remain open.
+
+P1-C now stores pages transactionally in IndexedDB and validates backups above
+40 MB through 300 pages. The next storage constraint to profile is whole-backup
+heap usage on lower-memory devices. Frame host diagnostics distinguish
+clipping, simple occlusion and unavailable documents. A proven mapping from
+child glyphs through every ancestor frame is still required for frame capture.
+Quoted visual CSS content with an accessibility suffix is supported.
+Counter and custom marker evaluation remain open, as do logged-in comparison
+and manual pagination identity verification.

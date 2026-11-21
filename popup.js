@@ -1,7 +1,6 @@
 'use strict';
 
 const MAX_PAGES=300;
-const MAX_SESSION_CHARS=400000;
 const T={
   noTab:'\u627e\u4e0d\u5230\u5f53\u524d\u6807\u7b7e\u9875',
   noAccess:'\u8bfb\u53d6\u5931\u8d25\uff0c\u8bf7\u68c0\u67e5\u5f53\u524d\u662f\u5426\u4e3a\u666e\u901a\u7f51\u9875',
@@ -12,6 +11,7 @@ let activeTab=null;
 let sessionKey=null;
 let session=null;
 let working=false;
+let metadataSave=Promise.resolve();
 const countEl=document.getElementById('collector-count');
 const metaEl=document.getElementById('collector-meta');
 const joinEl=document.getElementById('collector-join');
@@ -42,7 +42,7 @@ function busy(next){working=next;updateUI();}
 async function handle(fn){
  if(working)return;
  busy(true);
- try{if(!activeTab)activeTab=await findTab();await fn();}
+ try{if(!activeTab)activeTab=await findTab();if(!session)await load();await metadataSave;await fn();}
  catch(e){show('\u64cd\u4f5c\u5931\u8d25\uff1a'+(e?.message||T.noAccess),'error');}
  finally{busy(false);}
 }
@@ -78,8 +78,8 @@ function showEbookMetadata(){
 }
 async function saveEbookMetadata(){
  if(!session)return;
- session.epubMeta={title:ebookTitleEl.value.trim().slice(0,200),author:ebookAuthorEl.value.trim().slice(0,160)};
- await save();
+ const epubMeta={title:ebookTitleEl.value.trim().slice(0,200),author:ebookAuthorEl.value.trim().slice(0,160)};
+ await save({...session,epubMeta});
 }
 
 function merged(){return CopyFreeStitch.merge(session?.pages||[]);}
@@ -152,13 +152,16 @@ function drawPreview(m=merged()){
 }
 async function load(){
  sessionKey=makeSessionKey(activeTab);
- const stored=await chrome.storage.local.get(sessionKey);
- const found=stored[sessionKey];
+ const found=await CopyFreeStore.load(sessionKey);
  session=found&&Array.isArray(found.pages)?found:emptySession();
  showEbookMetadata();
  updateUI();
 }
-async function save(){await chrome.storage.local.set({[sessionKey]:session});updateUI();}
+async function save(next){
+ await CopyFreeStore.write(sessionKey,session,next);
+ session=next;
+ updateUI();
+}
 async function copy(text){await navigator.clipboard.writeText(text);}
 function exportTxt(text,title){
  const name=(title||'CopyFree').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').slice(0,75)||'CopyFree';
@@ -189,8 +192,6 @@ async function recordPage(){
    pageEvidence:r.pageEvidence||null,sourceUrl:r.url||activeTab.url||'',
    frameId:r.frameId??0,reviewWarnings:[]};
  if(session.pages.length>=MAX_PAGES)throw new Error('达到 '+MAX_PAGES+' 页上限');
- const size=session.pages.reduce((sum,p)=>sum+p.text.length,0);
- if(size+page.text.length>MAX_SESSION_CHARS)throw new Error('达到暂存上限，请先导出');
  if(page.pageEvidence?.unsupportedMedia>0)page.reviewWarnings.push('media-not-captured');
  if(page.audit?.events?.length)page.reviewWarnings.push('capture-audit-notes');
  const old=session.pages.at(-1);
@@ -206,10 +207,8 @@ async function recordPage(){
  if(Number.isSafeInteger(prevNum)&&Number.isSafeInteger(nextNum)&&nextNum<=prevNum){
    page.reviewWarnings.push('non-increasing-page-number');
  }
- const previous=session;
- session={...session,version:4,title:session.title||r.frontMatter?.title||page.title,
-   pages:[...session.pages,page],...(r.frontMatter?{bookInfo:r.frontMatter}:{})};
- try{if(JSON.stringify(session).length>7*1024*1024)throw new Error('本地容量已接近上限，请先导出当前记录');await save();}catch(e){session=previous;updateUI();throw e;}
+ await save({...session,version:4,title:session.title||r.frontMatter?.title||page.title,
+   pages:[...session.pages,page],...(r.frontMatter?{bookInfo:r.frontMatter}:{})});
  seamPageEl.value=String(Math.max(2,session.pages.length));
  if(r.frontMatter)showEbookMetadata();
  show('已记录第 '+session.pages.length+' 页。','ok');
@@ -233,9 +232,9 @@ document.getElementById('collector-epub').addEventListener('click',()=>handle(as
  show('EPUB 已导出。','ok');
 }));
 function noteEbookMetadata(){
- if(!session||!sessionKey)return;
- session.epubMeta={title:ebookTitleEl.value.trim().slice(0,200),author:ebookAuthorEl.value.trim().slice(0,160)};
- chrome.storage.local.set({[sessionKey]:session}).catch(e=>show('EPUB metadata save failed: '+(e?.message||'unknown'),'error'));
+ if(!session||!sessionKey||working)return;
+ metadataSave=metadataSave.then(saveEbookMetadata)
+   .catch(e=>show('EPUB 元数据保存失败：'+(e?.message||T.noAccess),'error'));
 }
 ebookTitleEl.addEventListener('change',noteEbookMetadata);
 ebookAuthorEl.addEventListener('change',noteEbookMetadata);
@@ -244,15 +243,13 @@ document.getElementById('collector-undo').addEventListener('click',()=>handle(as
  const pages=session.pages.slice(0,-1);
  const info=pages.find(p=>p.frontMatter)?.frontMatter||null;
  const next={...session,pages,bookInfo:info};
- await chrome.storage.local.set({[sessionKey]:next});
- session=next;showEbookMetadata();updateUI();show('已撤销上一页，原始备份不受影响。','ok');
+ await save(next);showEbookMetadata();updateUI();show('已撤销上一页，原始备份不受影响。','ok');
 }));
 document.getElementById('collector-clear').addEventListener('click',()=>{
  if(!session?.pages?.length)return;
  if(!confirm('确认清空所有已记录的页面？建议先导出 JSON 备份。'))return;
  handle(async()=>{
-   await chrome.storage.local.remove(sessionKey);
-   session=emptySession();showEbookMetadata();updateUI();show('已清空。','ok');
+   await save(emptySession());showEbookMetadata();updateUI();show('已清空。','ok');
  });
 });
 joinEl.addEventListener('change',()=>{
@@ -263,8 +260,7 @@ joinEl.addEventListener('change',()=>{
    const pages=[...session.pages];
    pages[page-1]={...pages[page-1],joinPrevious:selected};
    const next={...session,pages};
-   await chrome.storage.local.set({[sessionKey]:next});
-   session=next;updateUI();show('第 '+(page-1)+'–'+page+' 页衔接已更新，原始记录没有改动。','ok');
+   await save(next);show('第 '+(page-1)+'–'+page+' 页衔接已更新，原始记录没有改动。','ok');
  });
 });
 seamPageEl.addEventListener('change',()=>{
@@ -291,7 +287,6 @@ importFileEl.addEventListener('change',()=>{
  const file=importFileEl.files?.[0];
  if(!file)return;
  handle(async()=>{
-   if(file.size>8*1024*1024)throw new Error('备份文件超过 8 MB 限制');
    const imported=CopyFreeBackup.importJSON(await file.text());
    // Validate gzip integrity before offering to overwrite an existing record.
    for(const page of imported.session.pages) {
@@ -303,8 +298,7 @@ importFileEl.addEventListener('change',()=>{
    if(imported.sourceKey && imported.sourceKey!==sessionKey &&
       !confirm('备份来自另一个阅读记录。确认将其恢复到当前网站的记录吗？'))return;
    if(session.pages.length && !confirm('恢复将覆盖当前 '+session.pages.length+' 页记录。是否已备份且确认覆盖？'))return;
-   await chrome.storage.local.set({[sessionKey]:imported.session});
-   session=imported.session;seamPageEl.value=String(Math.max(2,session.pages.length));
+   await save(imported.session);seamPageEl.value=String(Math.max(2,session.pages.length));
    showEbookMetadata();updateUI();show('已恢复 '+session.pages.length+' 页（包含结构证据和人工修正）。','ok');
  }).finally(()=>{importFileEl.value='';});
 });
@@ -342,8 +336,7 @@ document.getElementById('collector-block-apply').addEventListener('click',()=>{
  }
  blocks[blockIndex]=result;pages[pageIndex]={...pages[pageIndex],blocks};
  const next={...session,version:4,pages};
- await chrome.storage.local.set({[sessionKey]:next});
- session=next;updateUI();drawBlockEditor();
+ await save(next);
  show('结构修正已保存；原始文本、DOM 来源和采集时间不变。','ok');
  });
 });

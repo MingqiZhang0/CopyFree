@@ -217,3 +217,59 @@ Compare text equality in memory and record only structural facts.
   exact text order, v4 content-tree round-trip, stitched TXT text, EPUB
   blockquote semantics and absence from EPUB navigation. The full suite
   also checks ZIP/XML and can run official EPUBCheck on this fixture.
+
+### P1-C long-session and complex layout regression
+
+Run `python tests/browser_long_session.py`. It uses a persistent Chromium
+profile and real IndexedDB on a routed synthetic origin. It exercises the
+production capture, persistence, backup, stitch and export modules directly.
+At each size it closes the browser, reopens the same profile, restores to a
+second database record, checks ordered text, DOM trees and full CSS dictionaries,
+and verifies EPUB ZIP/TOC. It also tests old-store migration, stale writes,
+legacy cleanup failure and repeated transactions that fail after an earlier
+page write has been queued. Synthetic DOMs alternate ruby and emphasis, lists,
+and tables, with unique text and style values. The fixture keeps CSS catalogs
+uncompressed to exercise the larger compatible archive representation.
+
+Local Windows run, in decimal MB. Capture and persist times cover the
+increment since the previous checkpoint. Backup restore timings cover archive
+parsing and validation, and exclude the separate destination write.
+
+| Pages | IndexedDB origin estimate MB | Backup MB | Capture + save ms | Reopen load ms | Backup ms | Parse + validate ms | TXT ms | EPUB ms |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 0.32 | 2.24 | 214 | 21 | 23 | 34 | 1 | 3 |
+| 50 | 2.35 | 11.23 | 715 | 56 | 80 | 148 | 1 | 5 |
+| 100 | 7.04 | 22.44 | 991 | 93 | 148 | 341 | 2 | 8 |
+| 200 | 12.65 | 44.92 | 1917 | 164 | 288 | 627 | 2 | 18 |
+| 300 | 15.54 | 67.36 | 2232 | 228 | 446 | 879 | 3 | 19 |
+
+The origin estimate can include transient database overhead. Chromium's
+coarse heap sample was approximately 435 MB after the 300-page verification,
+including multiple copies created by assertions. It is a point sample,
+not renderer peak memory. Real disk quota exhaustion was not induced. The
+old aggregate JSON guard rejects the fixture before the 50-page checkpoint.
+
+The deep-structure fixture previously lost a visual CSS string when computed
+content also contained a slash-separated accessibility alternative. The new
+case asserts the visual prefix and suffix, retains the computed style and
+round-trips the evidence to EPUB. Unresolved counters still produce audit
+entries and stay outside text. The visibility fixture verifies host geometry
+under scroll, nested embedding, rotation, a sandboxed frame and an opaque
+cover. Child text stays outside the capture.
+
+### Additional public Douban runtime samples
+
+In unauthenticated Chromium 156 on Windows 11, the first publicly linked
+previews for [sample 51332391](https://read.douban.com/ebook/51332391/) and
+[sample 26395006](https://read.douban.com/ebook/26395006/) both returned HTTP
+200 and used three page boxes with a 694 px current box. The selected samples
+had no iframe, captured images, generated text or explicit page number.
+A visible H3 used 14 px and visible paragraphs used 16 px. Inspected paragraphs
+did not carry `data-paragraph-id`. The first capture yielded two headings
+and 13 paragraphs, with 400 captured text leaves. Resizing from 1280 × 900
+to 900 × 700 yielded two headings, ten paragraphs and 277 leaves. The second
+capture yielded one heading, two paragraphs and two quotes at both sizes.
+These are capture comparisons against runtime DOM summaries. They establish
+neither cross-page paragraph identity nor behavior of other reader modes.
+Manual page transitions, authenticated pages and the installed extension
+toolbar action remain unverified.
