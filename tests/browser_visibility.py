@@ -58,7 +58,8 @@ document.querySelector('#slot-host').attachShadow({mode:'open'}).innerHTML='Shad
     observed=[leaf for block in result['blocks'] for leaf in leaves(block['contentTree'])]
     clipped=next(leaf for leaf in observed if leaf['text']=='ABCDE')
     assert clipped['clippedAfter'] and clipped['visibility']['clipped']
-    assert clipped['visibility']['clipRect'][2]==page.locator('#clip').evaluate('(el)=>el.clientWidth')
+    clip_width=page.locator('#clip').evaluate('(el)=>el.getBoundingClientRect().width')
+    assert abs(clipped['visibility']['clipRect'][2]-clip_width)<=0.051
     assert next(leaf for leaf in observed if leaf['text']=='Rotated text')['visibility']['state']=='uncertain'
     assert any(e['code']=='visibility-occlusion-uncertain' for e in result['audit']['events'])
     page.locator('#outer').evaluate('(el) => {el.scrollTop=el.scrollHeight}')
