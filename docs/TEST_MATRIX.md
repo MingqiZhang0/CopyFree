@@ -101,6 +101,53 @@ reported zero errors and warnings. The two GitHub Actions workflows were
 reviewed locally. Hosted execution is unverified because no Git remote is
 configured.
 
+## P1-A synthetic visibility and diagnostic matrix
+
+| Situation | Expected evidence | Fixture |
+| --- | --- | --- |
+| Hidden first reader marker, second visible; two eligible markers | Select the second; abort ambiguous selection | browser_visibility |
+| Nested overflow, partial horizontal clipping, scrolled-away or wrapped text | Keep sampled visible characters, record clipping and retain order | browser_visibility, browser_clipping |
+| Translation, CSS zoom, nonzero opacity, rotation | Geometrically eligible text remains; rotation is uncertain | browser_visibility |
+| Simple opaque positioned overlay | Excluded samples with path and opaque-cover audit | browser_visibility |
+| Translucent overlay | Uncertain; retain geometrically eligible text and audit | browser_visibility |
+| Display none, zero opacity, visibility override, display contents | Exclude hidden text; retain restored child visibility and boxless content | browser_visibility, browser_reader_pagination |
+| Visible and hidden pseudo-text | Preserve supported rendered strings and audit exclusions | browser_deep_structure |
+| Open Shadow DOM, slot, closed Shadow DOM | Retain accessible composed text; audit opaque content | browser_visibility, browser_deep_structure, browser_reader_pagination |
+| Iframe marker and private URL | Request top frame only; ignore child return; no sensitive fields in preview or downloaded JSON | browser_popup, browser_visibility |
+| Source-to-EPUB | Optional geometry and audit survive backup, manual seam and EPUB; opaque-covered fixture text stays absent | browser_visibility |
+
+The old capture selected the hidden first current-page marker in
+`browser_visibility.py`, failing the page-number assertion. Removing that
+marker exposed three more failures on the P0 commit: `ABCDEFGHIJ` and
+`Covered text` were retained, and `Restored visibility` was lost. The new
+fixture also caught the loss of direct Shadow Root text and a collapsed word
+separator during per-character sampling. Before the popup scope change, a child
+result with a reader marker outranked an ordinary main frame. Hit testing
+samples paint indirectly. Rotated clips, masks,
+pointer-transparent overlays, partial media pixels, pseudo-element geometry,
+and complex stacking remain incomplete. Frame-local text is outside this
+milestone's capture scope.
+
+### Manual authenticated-reader diagnosis
+
+1. Open the affected page yourself in the authorized reader.
+2. Open CopyFree and expand **当前页可见性诊断**. Click **诊断当前页**.
+3. Review the redacted JSON preview. Click **下载脱敏 JSON** to save the same
+   summary. It does not append a page or modify an existing session.
+4. Share the preview or file only if appropriate. For a reproducible mismatch,
+   add the smallest relevant DOM fragment with text replaced by placeholders,
+   necessary computed styles and bounds, and the expected visibility/order.
+   Omit credentials, private URLs and complete backups. Add an adjacent page
+   only if the mismatch involves a seam.
+
+Authenticated Douban and Edge GUI acceptance remain unverified.
+
+Windows P0 baseline passed 8 Node and 8 Chromium/EPUB groups. P1-A
+`npm run test:full` passed 7 JS syntax checks, 8 Node groups, and 9
+Chromium/EPUB groups. Internal integrity checks and official EPUBCheck
+5.4.0 passed on all 8 freshly generated EPUBs, with zero EPUBCheck errors
+or warnings. Hosted CI remains unverified.
+
 ## Historical handoff verification gaps
 
 - Authentic logged-in Douban Reader DOM and user-consented, page-to-page capture: NOT RUN.

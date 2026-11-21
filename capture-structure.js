@@ -9,7 +9,7 @@ function captureStructuredPage(mode) {
   const MAX_NODES = 3500, MAX_TEXT = 160000, MAX_CSS_CATALOG = 360,
     MAX_CAPTURE_BYTES = 2800000, MAX_IMAGES = 6, MAX_IMAGE_BYTES = 1200000;
   const reader = /(^|\.)(read|reader)\.douban\.com$/i.test(location.hostname);
-  const activePage = reader ? document.querySelector('.page.curr-page') : null;
+  let activePage = null;
   const W = document.documentElement.clientWidth || innerWidth;
   const H = document.documentElement.clientHeight || innerHeight;
   const audit = {events: [], counts: {elements:0,textNodes:0,blocks:0,cssStyles:0,
@@ -29,7 +29,7 @@ function captureStructuredPage(mode) {
   }
   function pathFor(node) {
     const sections=[];
-    for(let el=node?.nodeType===1?node:node?.parentElement, depth=0;el&&depth++<22;el=domParent(el)) {
+    for(let el=node?.nodeType===1?node:domParent(node), depth=0;el&&depth++<22;el=domParent(el)) {
       let nth=1;
       for(let prev=el.previousElementSibling;prev;prev=prev.previousElementSibling)
         if(tag(prev)===tag(el))nth++;
@@ -87,12 +87,12 @@ function captureStructuredPage(mode) {
       marginTop:st.marginTop,marginBottom:st.marginBottom,direction:st.direction,
       writingMode:st.writingMode,verticalAlign:st.verticalAlign};
   }
+  const layoutParent=node=>node?.assignedSlot||domParent(node);
+  const visibility={visible:0,excluded:0,uncertain:0,clipped:0,occluded:0,hidden:0};
   function hidden(el) {
-    for(let node=el; node&&node.nodeType===1;node=domParent(node)) {
-      const st=styleOf(node)?.style;
-      if(!st||st.display==='none'||st.visibility==='hidden'||st.visibility==='collapse'||
-        Number(st.opacity)===0||node.getAttribute('aria-hidden')==='true')return true;
-      if(node===activePage||node===document.body)break;
+    for(let node=el;node;node=layoutParent(node)) {
+      const st=getComputedStyle(node);
+      if(st.display==='none'||st.contentVisibility==='hidden'||Number(st.opacity)===0)return true;
     }
     return false;
   }
@@ -124,59 +124,123 @@ function captureStructuredPage(mode) {
     }
     return Array.from(el.childNodes||[]);
   }
-  function visiblePosition(rect, node){
-    const x=(rect.left+rect.right)/2,y=(rect.top+rect.bottom)/2;
-    if(x<0||x>=W||y<0||y>=H||!rect.width||!rect.height)return false;
-    for(let el=node.parentElement;el;el=domParent(el)) {
-      const s=styleOf(el)?.style;
-      if(!s||s.display==='none'||s.visibility==='hidden'||s.visibility==='collapse'||Number(s.opacity)===0)return false;
-      if(/(?:hidden|scroll|auto|clip)/.test(s.overflowX+' '+s.overflowY)) {
-        const r=el.getBoundingClientRect();
-        if(x<r.left||x>=r.right||y<r.top||y>=r.bottom)return false;
-      }
-      if(el===activePage||el===document.body)break;
+  const clippingValues=new Set(['hidden','scroll','auto','clip']);
+  function layoutFor(node) {
+    const ancestors=new Set();
+    const clip={left:0,top:0,right:W,bottom:H};
+    let complex=false;
+    for(let el=layoutParent(node);el;el=layoutParent(el)) {
+      ancestors.add(el);
+      const st=getComputedStyle(el);
+      const clipX=clippingValues.has(st.overflowX),clipY=clippingValues.has(st.overflowY);
+      complex ||= st.clipPath!=='none'||st.maskImage!=='none'||
+        (st.transform!=='none'&&!/^matrix\([^,]+, 0, 0, [^,]+, [^,]+, [^,]+\)$/.test(st.transform));
+      if((!clipX&&!clipY)||st.display==='contents'||el===document.documentElement)continue;
+      const r=el.getBoundingClientRect();
+      const sx=el.offsetWidth?r.width/el.offsetWidth:1,sy=el.offsetHeight?r.height/el.offsetHeight:1;
+      const left=r.left+el.clientLeft*sx,top=r.top+el.clientTop*sy;
+      if(clipX){clip.left=Math.max(clip.left,left);clip.right=Math.min(clip.right,left+el.clientWidth*sx);}
+      if(clipY){clip.top=Math.max(clip.top,top);clip.bottom=Math.min(clip.bottom,top+el.clientHeight*sy);}
     }
-    // elementFromPoint sometimes returns the host instead of an open shadow child;
-    // do not classify that as an occluding overlay.
-    const top=document.elementFromPoint?.(x,y);
-    if(top) {
-      let belongs=false;
-      for(let ancestor=node.parentElement;ancestor;ancestor=domParent(ancestor)) {
-        if(top===ancestor||ancestor.contains(top)||top.contains(ancestor)){belongs=true;break;}
-        if(ancestor===activePage||ancestor===document.body)break;
-      }
-      if(!belongs)return false;
+    return {ancestors,clip,complex};
+  }
+  function opaqueCover(el,rect) {
+    const style=getComputedStyle(el),r=el.getBoundingClientRect();
+    if(!['fixed','absolute'].includes(style.position)||
+       !/^rgb\(\d+, \d+, \d+\)$/.test(style.backgroundColor)||style.borderRadius!=='0px'||
+       r.left>rect.left||r.right<rect.right||r.top>rect.top||r.bottom<rect.bottom)return false;
+    const {clip,complex}=layoutFor(el);
+    if(complex||clip.left>rect.left||clip.right<rect.right||
+       clip.top>rect.top||clip.bottom<rect.bottom)return false;
+    for(let ancestor=el;ancestor;ancestor=layoutParent(ancestor)) {
+      const st=getComputedStyle(ancestor);
+      if(Number(st.opacity)!==1||st.transform!=='none'||st.filter!=='none'||st.clipPath!=='none'||
+         st.maskImage!=='none'||st.mixBlendMode!=='normal'||st.backgroundClip!=='border-box')return false;
+      if(st.borderRadius!=='0px'&&(clippingValues.has(st.overflowX)||clippingValues.has(st.overflowY)))return false;
     }
     return true;
+  }
+  function visibilityOf(rect,layout,whole) {
+    const {clip,ancestors,complex}=layout;
+    if(!rect.width||!rect.height)return 'clipped';
+    const x=(rect.left+rect.right)/2,y=(rect.top+rect.bottom)/2;
+    if(x<clip.left||x>=clip.right||y<clip.top||y>=clip.bottom)return 'clipped';
+    if(whole&&(rect.left<clip.left||rect.right>clip.right||rect.top<clip.top||rect.bottom>clip.bottom))
+      return 'partial';
+    const hits=[.1,.5,.9].map(f=>document.elementFromPoint(rect.left+rect.width*f,y));
+    if(!complex&&hits[0]&&hits.every(el=>el===hits[0])&&!ancestors.has(hits[0])&&opaqueCover(hits[0],rect))
+      return 'occluded';
+    return complex||hits.some(el=>!ancestors.has(el))?'uncertain':'visible';
   }
   const range=document.createRange();
   const capturedTextNodes=new WeakSet();
   function visibleText(node) {
     const source=node.nodeValue||'';
     if(!source)return {text:'',before:false,after:false,rects:[]};
-    const parent=node.parentElement;
-    if(!parent||!onScreen(parent))return {text:'',before:Boolean(source.trim()),after:false,rects:[]};
+    const parent=layoutParent(node);
+    if(!parent||hidden(parent)||getComputedStyle(parent).visibility!=='visible') {
+      visibility.excluded++;
+      visibility.hidden++;
+      return {text:'',before:Boolean(source.trim()),after:false,rects:[]};
+    }
     range.selectNodeContents(node);
     const rectangles=[...range.getClientRects()];
     const rects=rectangles.slice(0,22).map(r=>[round(r.left),round(r.top),round(r.width),round(r.height)]);
-    if(!rectangles.some(intersect))return {text:'',before:Boolean(source.trim()),after:false,rects};
-    if(rectangles.every(r=>visiblePosition(r,node))) {
+    if(!rectangles.some(intersect)) {
+      visibility.excluded++;
+      visibility.clipped++;
+      return {text:'',before:Boolean(source.trim()),after:false,rects};
+    }
+    const layout=layoutFor(node);
+    let uncertain=false,clipped=false,occluded=false;
+    const states=rectangles.map(r=>visibilityOf(r,layout,true));
+    function note() {
+      if(uncertain&&visibility.uncertain++<12)warn('visibility-occlusion-uncertain',pathFor(node),
+        'Hit testing or complex layout cannot prove paint visibility');
+    }
+    if(states.every(state=>state==='visible')) {
+      visibility.visible++;
       scanned+=source.length;
       if(scanned>MAX_TEXT){exceeded=true;warn('visible-text-limit',pathFor(parent),'Exceeded character budget','error');}
       return {text:source,before:false,after:false,rects};
     }
-    let text='',before=false,after=false,seen=false;
+    let text='',pendingSpace='',before=false,after=false,seen=false;
     for(let i=0;i<source.length;) {
       const code=source.codePointAt(i),len=code>0xffff?2:1;
       if(++scanned>MAX_TEXT){exceeded=true;warn('visible-text-limit',pathFor(parent),'Exceeded character budget','error');break;}
       range.setStart(node,i);range.setEnd(node,i+len);
-      const yes=[...range.getClientRects()].some(r=>visiblePosition(r,node));
+      const glyphRects=[...range.getClientRects()];
       const ch=source.slice(i,i+len);
-      if(yes){text+=ch;seen=true;}
-      else if(ch.trim()){if(seen)after=true;else before=true;}
+      // A wrap can collapse the separator's rectangle even when both words are visible.
+      if(!ch.trim()&&glyphRects.every(r=>!r.width||!r.height)) {
+        if(seen)pendingSpace+=ch;
+        i+=len;
+        continue;
+      }
+      const positions=glyphRects.map(r=>visibilityOf(r,layout,false));
+      const yes=positions.some(state=>state==='visible'||state==='uncertain');
+      uncertain ||= positions.includes('uncertain');
+      clipped ||= positions.includes('clipped');
+      occluded ||= positions.includes('occluded');
+      if(yes){text+=pendingSpace+ch;pendingSpace='';seen=true;}
+      else {
+        pendingSpace='';
+        if(ch.trim()){if(seen)after=true;else before=true;}
+      }
       i+=len;
     }
-    return {text,before,after,rects};
+    if(!uncertain)visibility[text?'visible':'excluded']++;
+    if(clipped)visibility.clipped++;
+    if(occluded&&visibility.occluded++<12)
+      warn('visibility-opaque-cover',pathFor(node),'Sampled glyph rectangles inside simple opaque overlay');
+    note();
+    const {clip}=layout;
+    const visibilityEvidence=clipped||occluded||uncertain?{
+      state:uncertain?'uncertain':'visible',clipped,occluded,
+      clipRect:[round(clip.left),round(clip.top),round(Math.max(0,clip.right-clip.left)),
+        round(Math.max(0,clip.bottom-clip.top))]
+    }:null;
+    return {text,before,after,rects,visibilityEvidence};
   }
   function attrsOf(el) {
     const attrs={};
@@ -256,6 +320,7 @@ function captureStructuredPage(mode) {
       capturedTextNodes.add(node);
       audit.counts.textNodes++;
       return {type:'text',text:t.text,rects:t.rects,
+        ...(t.visibilityEvidence?{visibility:t.visibilityEvidence}:{}),
         ...(t.before?{clippedBefore:true}:{}),...(t.after?{clippedAfter:true}:{})};
     }
     if(node.nodeType!==1)return null;
@@ -292,7 +357,8 @@ function captureStructuredPage(mode) {
       warn('opaque-custom-element',pathFor(el),'Possibly a closed Shadow DOM or canvas-like component');
       audit.counts.unsupported++;
     }
-    if(tag(el)==='img'||tag(el)==='canvas'||tag(el)==='svg')result.media=mediaFor(el,tag(el));
+    if(['img','canvas','svg'].includes(tag(el))&&getComputedStyle(el).visibility==='visible')
+      result.media=mediaFor(el,tag(el));
     if(tag(el)==='img'||tag(el)==='canvas'){
       // Replaced elements have no readable text children.
     }else {
@@ -461,27 +527,53 @@ function captureStructuredPage(mode) {
       classification:{method:'inferred-typography',confidence:'medium',signals,score,baselineFontSizePx:base}}:
       {kind:'paragraph',classification:{method:'typography',confidence:'medium',signals,score,baselineFontSizePx:base}};
   }
-  function chooseRoot() {
-    if(activePage)return activePage;
-    const candidates=[...document.querySelectorAll('article,main,[role="main"],.article-content,.entry-content,.post-content,.content')];
-    let best=null,most=0;
-    for(const el of candidates){if(!onScreen(el))continue;
-      const len=(el.innerText||'').length;if(len>most){best=el;most=len;}}
-    return best||document.body;
+  function eligibleRoot(el) {
+    if(!onScreen(el)||getComputedStyle(el).visibility!=='visible')return false;
+    for(let node=el;node;node=layoutParent(node))if(decorative(node))return false;
+    if(getComputedStyle(el).display==='contents')return true;
+    const {clip}=layoutFor(el);
+    const r=el.getBoundingClientRect();
+    return Math.min(r.right,clip.right)>Math.max(r.left,clip.left)&&
+      Math.min(r.bottom,clip.bottom)>Math.max(r.top,clip.top);
   }
-  const root=chooseRoot();
+  const marked=reader?[...document.querySelectorAll('.page.curr-page')]:[];
+  const current=marked.filter(eligibleRoot);
+  activePage=current.length===1?current[0]:null;
+  function chooseRoot() {
+    if(activePage)return {el:activePage,method:'current-marker'};
+    if(marked.length) {
+      warn('reader-current-region-uncertain','','No unique on-screen current reader marker','error');
+      exceeded=true;
+      return {el:null,method:'ambiguous-marker'};
+    }
+    for(const [selector,method] of [
+      ['main,[role="main"],article','semantic-root'],
+      ['.article-content,.entry-content,.post-content,.content','class-root']
+    ]) {
+      const candidates=[...document.querySelectorAll(selector)].filter(eligibleRoot);
+      if(candidates.length) {
+        const el=candidates.reduce((best,node)=>(node.innerText||'').length>(best.innerText||'').length?node:best);
+        if(candidates.some(other=>other!==el&&!other.contains(el)&&!el.contains(other)))
+          warn('reader-region-heuristic',pathFor(el),'Multiple disjoint reading regions matched');
+        return {el,method};
+      }
+    }
+    return {el:document.body,method:'body-fallback'};
+  }
+  const {el:root,method:regionMethod}=chooseRoot();
   const candidates=[];collect(root,candidates);
   const uncovered=[];
   const scanCoverage=node=>{
     if(node.nodeType===3){
-      if(!capturedTextNodes.has(node)&&node.nodeValue?.trim()&&node.parentElement && onScreen(node.parentElement)) {
+      const parent=layoutParent(node);
+      if(!capturedTextNodes.has(node)&&node.nodeValue?.trim()&&parent&&onScreen(parent)) {
         const value=visibleText(node).text.trim();if(value)uncovered.push({path:pathFor(node),text:value.slice(0,70)});
       }
     }else if(node.nodeType===1&&!decorative(node)&&onScreen(node))
       for(const child of childrenOf(node))scanCoverage(child);
   };
   // Coverage is limited to material actually rendered in the selected root.
-  scanCoverage(root);
+  if(root)scanCoverage(root);
   if(uncovered.length){
     // Every meaningful uncovered node is an explicit failure, not a hidden loss.
     for(const item of uncovered.slice(0,12))warn('visible-text-uncovered',item.path,item.text,'error');
@@ -542,6 +634,7 @@ function captureStructuredPage(mode) {
     hasCurrentReaderPage:Boolean(activePage),pageEvidence:{extractor:'structure-capture-v4',
       reader,hasCurrentPage:Boolean(activePage),pageNumber:/^\d+$/.test(n||'')?Number(n):null,
       attributes:attrs,currentPagePath:activePage?pathFor(activePage):null,
+      region:{method:regionMethod,path:root?pathFor(root):'',rects:root?rectsOf(root):[]},visibility,
       fingerprint:(hash>>>0).toString(16).padStart(8,'0'),blockCount:blocks.length,
       textLength:joined.length,inferredHeadings:blocks.filter(b=>b.classification.method==='inferred-typography').length,
       unsupportedMedia:audit.counts.imagesUnembedded,viewport:{width:W,height:H,devicePixelRatio:devicePixelRatio||1}}};

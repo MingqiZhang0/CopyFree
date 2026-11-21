@@ -27,7 +27,7 @@ const document={
 };
 const chrome={
  tabs:{query:async()=>[{id:7,url:'https://read.douban.com/reader/abc',title:'A Book'}]},
- scripting:{executeScript:async()=>[{result:samplePages[pageIndex]}]},
+ scripting:{executeScript:async()=>[{frameId:0,result:samplePages[pageIndex]}]},
  storage:{local:{get:async key=>({[key]:storage[key]}),set:async x=>Object.assign(storage,x),remove:async key=>{delete storage[key];}}}
 };
 const fakeUrl=class extends URL {static createObjectURL(blob){downloads.push({blob});return 'blob:unit';}static revokeObjectURL(){}};

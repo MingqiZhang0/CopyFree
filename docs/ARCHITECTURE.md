@@ -1,4 +1,4 @@
-# Architecture and invariants (as shipped in v1.10)
+# Architecture and invariants
 
 ## Data flow
 
@@ -7,7 +7,7 @@ popup.html + popup.js
   | manual capture on active accessible http(s) tab
   v
 chrome.scripting.executeScript -> captureStructuredPage('screen-strict')
-  | accessible current-frame content; selected visible reading subtree
+  | top document only; selected visible reading subtree
   | blocks + contentTree + styles + geometry + image evidence + audit
   v
 popup.js append page in chrome.storage.local
@@ -45,6 +45,29 @@ epub.js: strict escaped XHTML, safe supported semantics, manifest/spine/nav
 A computed CSS value is browser-resolved presentation data, not proof of publisher-specified source style. DOM nodes expose current rendering structure, not a guaranteed original EPUB tree. `contentTree` plus deduplicated `styles` is the evidence layer; classified document blocks are an interpretation layer; EPUB is a *safe subset* output layer. Preserve all three separately. JSON backups may contain copyrighted text, page URLs, images and attributes: do not upload them without user permission.
 
 ## Technical boundaries
+
+P1-A requests injection only in frame 0. A child frame's local viewport cannot
+establish exposure through its embedding element, ancestor scrollports or overlays.
+Frame 0, source URL, region method/path/rectangles, and the existing DOM paths
+and rectangles remain local provenance. A supported reader marker must be unique
+among eligible on-screen markers. If markers exist and none or several qualify,
+recording aborts. Generic roots prefer semantic containers over class selectors,
+with an audit event for multiple disjoint candidates.
+
+Text uses Range rectangles against the viewport and per-axis ancestor
+scrollports, including assigned-slot ancestry. Rectangles crossing a clip edge
+go through code-point sampling. Explicit CSS hiding and geometry exclusion are
+kept distinct from paint uncertainty. A simple opaque positioned cover can exclude
+sampled text. Other hit-test conflicts retain geometrically eligible text and
+emit a bounded review event. Optional text-leaf evidence carries the effective
+clip rectangle and uncertainty or exclusions when relevant. Page counts describe
+examined text nodes, not total source coverage. Older backups omit the optional
+fields and import through the same formats.
+
+The popup's current-page diagnostic performs a manual capture in memory and
+displays a separate allowlisted summary. Only a subsequent download click writes
+that summary to disk. It contains no source text, node paths, event details,
+URLs, attributes, CSS values, resource payloads, or session fingerprints.
 
 The extension is intentionally not a page-turner, crawler or DRM bypass. Opaque frames, closed shadow DOM, unread pages and image/canvas text without accessible text nodes can be unobservable. `getComputedStyle()` and geometric ranges have limits around occlusion, transforms and pseudo-elements. Unsupported or uncertain structures should produce audit events rather than be asserted as successfully recovered.
 

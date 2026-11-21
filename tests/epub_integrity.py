@@ -12,6 +12,7 @@ paths = [Path(output) / name for name in (
     'copyfree_v19_typography_test.epub', 'copyfree_v19_titlepage_test.epub',
     'copyfree_v110_deep_structure.epub', 'copyfree_v19_manual_editor_test.epub',
     'copyfree_v19_manual_restore_test.epub',
+    'copyfree_visibility.epub',
 )]
 ns={'opf':'http://www.idpf.org/2007/opf',
     'xhtml':'http://www.w3.org/1999/xhtml'}

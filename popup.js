@@ -48,21 +48,12 @@ async function handle(fn){
 }
 
 async function extractCurrent(){
- let results;
- try{results=await chrome.scripting.executeScript({target:{tabId:activeTab.id,allFrames:true},func:captureStructuredPage,args:['screen-strict']});}
- catch(_){results=await chrome.scripting.executeScript({target:{tabId:activeTab.id},func:captureStructuredPage,args:['screen-strict']});}
- const candidates=results.filter(x=>x?.result?.text).map(x=>({
-   ...x.result,frameId:x.frameId ?? 0
- }));
- // Do not treat "longest iframe" as "the current visible reading page".
- // A current reader-page marker is stronger than text length. If absent,
- // prefer the main frame; only then compare extractable text length.
- candidates.sort((a,b)=>{
-   const score=x=>(x.hasCurrentReaderPage?1000:0)+(x.frameId===0?100:0)+
-     (x.isReaderPage?25:0);
-   return score(b)-score(a)||(b.text.length-a.text.length);
+ // Child-frame geometry is local to that frame and cannot prove tab visibility.
+ const results=await chrome.scripting.executeScript({
+   target:{tabId:activeTab.id,frameIds:[0]},func:captureStructuredPage,args:['screen-strict']
  });
- return candidates[0]||{text:''};
+ const main=results.find(entry=>entry?.frameId===0);
+ return main?.result?{...main.result,frameId:0}:{text:''};
 }
 function makeSessionKey(tab){
  const url=new URL(tab.url||tab.pendingUrl||'');
@@ -149,7 +140,7 @@ function updateUI(){
    (session.pages.some(p=>p.reviewWarnings?.includes('media-not-captured'))?' · 有图片等资源未成功嵌入':'')):
    '尚未记录页面';
  for(const btn of buttons){
-   const alwaysAllowed=btn.id==='record-page'||btn.id==='collector-import';
+   const alwaysAllowed=['record-page','collector-import','diagnose-page'].includes(btn.id);
    btn.disabled=working||!activeTab||(!alwaysAllowed&&n===0);
  }
  joinEl.disabled=working||n<2;
@@ -203,8 +194,8 @@ function exportEpub(result,bookTitle,author){
 }
 async function recordPage(){
  const r=await extractCurrent();
+ if(r.truncated)throw new Error('当前页证据不完整或阅读区域不明确，已取消保存。可运行当前页诊断。');
  if(!r.text)throw new Error(T.noText);
- if(r.truncated)throw new Error('当前页超出字符扫描上限，已取消保存以防止漏字');
  const css=await CopyFreeCodec.pack(r.styles||[]);
  const page={title:r.title||activeTab.title||'',text:r.text,blocks:r.blocks||[],
    ...css,audit:r.audit||null,
@@ -380,6 +371,37 @@ document.getElementById('collector-block-apply').addEventListener('click',()=>{
  show('结构修正已保存；原始文本、DOM 来源和采集时间不变。','ok');
  });
 });
+const diagnosticButton=document.getElementById('diagnose-page');
+if(diagnosticButton) {
+ const preview=document.getElementById('diagnostic-preview');
+ const download=document.getElementById('diagnostic-download');
+ diagnosticButton.addEventListener('click',()=>handle(async()=>{
+   preview.value='';
+   download.hidden=true;
+   const result=await extractCurrent();
+   const evidence=result.pageEvidence;
+   const eventCounts={};
+   for(const {code} of result.audit?.events||[])eventCounts[code]=(eventCounts[code]||0)+1;
+   preview.value=JSON.stringify({format:'copyfree-visibility-diagnostic/v1',
+     frameId:result.frameId??null,frameScope:'top-document',
+     region:evidence?.region?{method:evidence.region.method,rects:evidence.region.rects}:null,
+     viewport:evidence?.viewport??null,visibility:evidence?.visibility??null,
+     blocks:evidence?.blockCount??0,aborted:result.truncated===true,eventCounts},null,2);
+   download.hidden=false;
+   show('已生成脱敏诊断预览。','ok');
+ }));
+ download.addEventListener('click',()=>{
+   if(!preview.value)return;
+   const url=URL.createObjectURL(new Blob([preview.value],{type:'application/json;charset=utf-8'}));
+   const link=document.createElement('a');
+   link.href=url;
+   link.download='CopyFree_Visibility_Diagnostic.json';
+   document.body.appendChild(link);
+   link.click();
+   link.remove();
+   setTimeout(()=>URL.revokeObjectURL(url),10000);
+ });
+}
 // Separate machine-readable content audit, never make an EPUB validity claim
 // based only on ZIP/XML parsing.
 const auditButton=document.getElementById('collector-audit-report');

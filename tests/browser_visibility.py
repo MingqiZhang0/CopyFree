@@ -1,0 +1,93 @@
+"""Synthetic reader geometry and explicit uncertainty, through backup and EPUB."""
+import json
+import subprocess
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+from browser_support import artifacts, launch_chromium
+
+root = Path(__file__).resolve().parents[1]
+with sync_playwright() as pw:
+    browser = launch_chromium(pw)
+    page = browser.new_page(viewport={'width': 640, 'height': 520})
+    page.route('https://read.douban.com/**', lambda route: route.fulfill(body="""<!doctype html>
+<style>
+body {margin: 0; font: 20px/24px monospace}
+#outer {width: 9ch; overflow: auto; height: 70px}
+#clip {width: 5ch; overflow: hidden; white-space: nowrap}
+p {margin: 0}
+#cover {position:absolute; left:0; top:175px; width:220px; height:35px; background:#fff}
+#covered {position:absolute; left:0; top:175px}
+#uncertain {position:absolute; left:0; top:220px}
+#translucent {position:absolute; left:0; top:220px; width:220px; height:35px; background:#fff; opacity:.5}
+</style>
+<div class="page curr-page" style="display:none">Inactive page</div>
+<div class="page curr-page" data-page-number="2">
+<div id="outer"><div id="clip"><p>ABCDEFGHIJ</p></div><p>Second line</p><p>Clipped away</p></div>
+<p style="display:contents">Contents text</p>
+<p style="visibility:hidden"><span style="visibility:visible">Restored visibility</span></p>
+<p style="display:none">Display gone</p><p style="opacity:0">Opacity gone</p>
+<p style="opacity:.4;zoom:1.1;transform:translateX(14px)">Zoomed and moved</p>
+<div id="slot-host"><span>Slotted text</span></div>
+<p id="covered">Covered text</p><div id="cover"></div>
+<p id="uncertain">Uncertain text</p><div id="translucent"></div>
+<p style="position:absolute;top:260px;transform:rotate(3deg)">Rotated text</p>
+<iframe style="position:absolute;top:290px" srcdoc="<p>Frame text</p>"></iframe>
+</div><script>
+document.querySelector('#slot-host').attachShadow({mode:'open'}).innerHTML='Shadow root text <slot></slot>';
+</script>""", content_type='text/html'))
+    page.goto('https://read.douban.com/fixture')
+    page.add_script_tag(path=str(root / 'capture-structure.js'))
+    result = page.evaluate("captureStructuredPage('screen-strict')")
+    assert not result['truncated'], result['audit']
+    assert result['pageEvidence']['pageNumber'] == 2
+    assert 'ABCDE' in result['text'] and 'ABCDEFGHIJ' not in result['text']
+    assert 'Second line' in result['text']
+    for value in ('Contents text','Restored visibility','Zoomed and moved','Shadow root text','Slotted text','Uncertain text'):
+        assert value in result['text'], (value, result['text'])
+    for value in ('Inactive page','Clipped away','Display gone','Opacity gone','Covered text','Frame text'):
+        assert value not in result['text'], (value, result['text'])
+    assert result['pageEvidence']['visibility']['uncertain'] > 0
+    assert result['pageEvidence']['visibility']['clipped'] > 0
+    assert result['pageEvidence']['visibility']['occluded'] > 0
+    def leaves(node):
+        if node.get('type')=='text':
+            yield node
+        for child in node.get('children',[]):
+            yield from leaves(child)
+    observed=[leaf for block in result['blocks'] for leaf in leaves(block['contentTree'])]
+    clipped=next(leaf for leaf in observed if leaf['text']=='ABCDE')
+    assert clipped['clippedAfter'] and clipped['visibility']['clipped']
+    assert clipped['visibility']['clipRect'][2]==page.locator('#clip').evaluate('(el)=>el.clientWidth')
+    assert next(leaf for leaf in observed if leaf['text']=='Rotated text')['visibility']['state']=='uncertain'
+    assert any(e['code']=='visibility-occlusion-uncertain' for e in result['audit']['events'])
+    page.locator('#outer').evaluate('(el) => {el.scrollTop=el.scrollHeight}')
+    scrolled=page.evaluate("captureStructuredPage('screen-strict')")
+    assert 'ABCDE' not in scrolled['text'] and 'Clipped away' in scrolled['text']
+    page.evaluate("""() => {
+      const old=document.querySelector('.curr-page');
+      old.style.display='block';
+    }""")
+    ambiguous=page.evaluate("captureStructuredPage('screen-strict')")
+    assert ambiguous['truncated'] and not ambiguous['text']
+    assert ambiguous['pageEvidence']['region']['method']=='ambiguous-marker'
+    browser.close()
+
+subprocess.run(['node','-e',r"""
+const assert=require('node:assert/strict');
+const B=require('./session-backup.js'), S=require('./stitch.js'), E=require('./epub.js');
+const page=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+const [restored]=B.importJSON(B.exportJSON({pages:[page]})).session.pages;
+assert.deepEqual(restored.pageEvidence.region,page.pageEvidence.region);
+assert.deepEqual(restored.pageEvidence.visibility,page.pageEvidence.visibility);
+assert.deepEqual(restored.audit,page.audit);
+assert.deepEqual(restored.blocks.map(b=>b.contentTree),page.blocks.map(b=>b.contentTree));
+const next={text:'Next manual page',joinPrevious:'paragraph'};
+const merged=S.merge([restored,next]);
+assert.deepEqual(merged.blocks.map(b=>b.text),[...page.blocks.map(b=>b.text),next.text]);
+const epub=Buffer.from(E.build(merged.blocks,{title:'Geometry fixture'}).bytes);
+assert.ok(epub.includes('Uncertain text'));
+assert.ok(!epub.includes('Covered text'));
+require('node:fs').writeFileSync(process.argv[1],epub);
+""",str(artifacts/'copyfree_visibility.epub')],cwd=root,input=json.dumps(result),encoding='utf-8',check=True)
+print('PASS: reader marker, clipping, visibility, overlays, slot, backup and EPUB')

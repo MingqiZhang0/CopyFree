@@ -14,6 +14,7 @@ order = [
     'browser_popup.py',
     'browser_deep_structure.py',
     'browser_reader_pagination.py',
+    'browser_visibility.py',
     'browser_titlepage_structure.py',
     'epub_integrity.py',
 ]

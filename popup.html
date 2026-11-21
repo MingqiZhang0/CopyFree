@@ -48,6 +48,14 @@
         </div>
         <input id="collector-import-file" type="file" accept=".json,application/json" hidden>
       </details>
+      <details class="backup-panel">
+        <summary>当前页可见性诊断</summary>
+        <p class="hint">预览和下载仅包含区域几何、计数和事件类型。诊断不会添加记录。</p>
+        <button id="diagnose-page" class="secondary">诊断当前页</button>
+        <label for="diagnostic-preview">脱敏诊断预览</label>
+        <textarea id="diagnostic-preview" readonly rows="7"></textarea>
+        <button id="diagnostic-download" class="secondary" hidden>下载脱敏 JSON</button>
+      </details>
       <div class="button-grid minor">
         <button class="secondary" id="collector-undo">撤销上一页</button>
         <button class="secondary danger" id="collector-clear">清空记录</button>

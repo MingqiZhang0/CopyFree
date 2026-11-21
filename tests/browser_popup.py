@@ -20,11 +20,18 @@ with sync_playwright() as p:
       const storage={};window.__storage=storage;
       window.chrome={
         tabs:{query:async()=>[{id:7,url:'https://read.douban.com/reader/book123',title:'Fixture Book'}]},
-        scripting:{executeScript:async()=>[{frameId:0,result:{title:'Fixture Book',url:'https://read.douban.com/reader/book123',
+        scripting:{executeScript:async(options)=>{
+          window.__captureTarget=options.target;
+          return [{frameId:5,result:{text:'PRIVATE_FRAME',hasCurrentReaderPage:true}},
+          {frameId:0,result:{title:'PRIVATE_TITLE',url:'https://read.douban.com/reader/book123?token=private',
           text:'一段正文。',blocks:[{kind:'paragraph',text:'一段正文。',
           startsMidParagraph:false,endsMidParagraph:false,
           source:{tag:'p',classes:'paragraph',path:'div:nth-of-type(1) > p:nth-of-type(1)',paragraphId:null}}],
-          pageEvidence:{fingerprint:'abc'+(++window.__recorded),pageNumber:window.__recorded}}}]},
+          pageEvidence:{fingerprint:'abc'+(++window.__recorded),pageNumber:window.__recorded,
+            region:{method:'current-marker',path:'div#PRIVATE_ID',rects:[[0,0,100,100]]},
+            viewport:{width:430,height:920,devicePixelRatio:1},visibility:{visible:1,excluded:0,uncertain:0}},
+          audit:{events:[{code:'visibility-occlusion-uncertain',path:'PRIVATE_PATH',detail:'PRIVATE_DETAIL'}]}}}];
+        }},
         storage:{local:{get:async key=>({[key]:storage[key]}),set:async value=>Object.assign(storage,value),
           remove:async key=>{delete storage[key]}}}
       };
@@ -78,6 +85,18 @@ with sync_playwright() as p:
     assert '第 1–2 页' in page.locator('#preview-hint').inner_text()
     page.locator('#backup-panel').evaluate('(el)=>el.open=true')
     saved=page.evaluate('JSON.stringify(window.__storage)')
+    page.locator('#diagnose-page').evaluate('(el)=>el.closest("details").open=true')
+    page.locator('#diagnose-page').click()
+    expect(page.locator('#diagnostic-download')).to_be_visible()
+    diagnostic=page.locator('#diagnostic-preview').input_value()
+    assert not any(secret in diagnostic for secret in ('PRIVATE','https:','book123','一段正文'))
+    assert page.evaluate('window.__captureTarget')=={'tabId':7,'frameIds':[0]}
+    assert json.loads(diagnostic)['frameId']==0
+    assert json.loads(diagnostic)['region']['rects']==[[0,0,100,100]]
+    with page.expect_download() as diagnostic_download:
+        page.locator('#diagnostic-download').click()
+    assert diagnostic_download.value.path().read_text(encoding='utf-8')==diagnostic
+    assert page.evaluate('JSON.stringify(window.__storage)')==saved
     nested={'type':'text','text':'visible'}
     for _ in range(91):
         nested={'type':'element','tag':'span','children':[nested]}

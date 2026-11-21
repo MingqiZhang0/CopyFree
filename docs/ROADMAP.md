@@ -24,8 +24,15 @@ remain in P1/P2. Hosted CI verification requires a configured remote.
 
 ## P1: richer evidence and uncertainty semantics
 
+P1-A delivers top-document selection, clipping and sampled coverage evidence,
+and a local redacted current-page diagnostic. Synthetic coverage and limitations
+are recorded in [the test matrix](TEST_MATRIX.md). Authenticated reader acceptance
+still needs a user-triggered diagnostic from an affected current page.
+
 - Validate visibility with nested scroll boxes, CSS transforms, text hidden behind overlays, `display: contents`, pseudo-element generated text, inline layout breaks, and different zoom/font sizes.
-- Audit iframe and open/closed Shadow DOM limitations; keep injection scoped to authorized user-visible content. Add explicit frame/source identity to tests.
+- Evaluate authorized child-frame capture only with proven top-viewport mapping,
+  including nested scrollports and transforms. Validate complex paint effects and
+  pointer-transparent overlays before relying on hit testing for those cases.
 - Preserve footnote/link IDs, headings, ruby, list nesting, tables with row/col spans, images and alt text. Do not assume page DOM or CSS equals original EPUB.
 - Define a schema for typed audit codes, source paths, high/medium/low confidence and non-lossy user overrides.
 

@@ -68,6 +68,11 @@
       if(value.clippedBefore===true)n.clippedBefore=true;
       if(value.clippedAfter===true)n.clippedAfter=true;
       if(Array.isArray(value.rects))n.rects=rectsOf(value.rects);
+      if(plain(value.visibility)&&['visible','uncertain'].includes(value.visibility.state)) {
+        const evidence=value.visibility;
+        n.visibility={state:evidence.state,clipped:evidence.clipped===true,
+          occluded:evidence.occluded===true,clipRect:rectsOf([evidence.clipRect])[0]};
+      }
       return n;
     }
     if(value.type!=='element'||typeof value.tag!=='string'||!/^[-a-z0-9]+$/.test(value.tag)||
@@ -219,6 +224,19 @@
         textLength:Number(p.pageEvidence.textLength)||0,
         inferredHeadings:Number(p.pageEvidence.inferredHeadings)||0,
         unsupportedMedia:Number(p.pageEvidence.unsupportedMedia)||0};
+      if(plain(p.pageEvidence.region)) {
+        const region=p.pageEvidence.region;
+        page.pageEvidence.region={method:asText(region.method,40),path:asText(region.path,1250),
+          rects:rectsOf(region.rects)};
+      }
+      if(plain(p.pageEvidence.visibility)) {
+        const visibility=p.pageEvidence.visibility;
+        page.pageEvidence.visibility={};
+        for(const key of ['visible','excluded','uncertain','clipped','occluded','hidden']) {
+          if(Number.isSafeInteger(visibility[key])&&visibility[key]>=0)
+            page.pageEvidence.visibility[key]=visibility[key];
+        }
+      }
       if(plain(p.pageEvidence.viewport)){
         page.pageEvidence.viewport={};
         for(const name of ['width','height','devicePixelRatio'])if(Number.isFinite(p.pageEvidence.viewport[name]))
