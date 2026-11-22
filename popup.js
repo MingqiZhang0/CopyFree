@@ -276,7 +276,8 @@ function noteEbookMetadata(){
 ebookTitleEl.addEventListener('change',noteEbookMetadata);
 ebookAuthorEl.addEventListener('change',noteEbookMetadata);
 document.getElementById('collector-undo').addEventListener('click',()=>handle(async()=>{
- if(!session.pages.length)return;
+ const count=session.pages.length;
+ if(!count||!confirm('确定撤销最后记录的第 '+count+' 页吗？如需保留这页，请先导出 JSON 备份。'))return;
  const pages=session.pages.slice(0,-1);
  const info=pages.find(p=>p.frontMatter)?.frontMatter||null;
  const next={...session,pages,bookInfo:info};

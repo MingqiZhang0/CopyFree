@@ -98,6 +98,8 @@ class ActionPopup:
         targets=self.browser.send('Target.getTargets', {'filter':[{'type':'page'}]})['targetInfos']
         if any(target['targetId']==self.id for target in targets):
             self.browser.send('Target.closeTarget', {'targetId': self.id})
+            wait_until(self.reader, lambda: all(target['targetId'] != self.id for target in
+                self.browser.send('Target.getTargets', {'filter':[{'type':'page'}]})['targetInfos']))
 
     def restore(self, path):
         root = self.send('DOM.getDocument')['root']['nodeId']
@@ -303,6 +305,92 @@ if __name__ == '__main__':
         context.close()
     print('PASS: installed toolbar action, real injection, persistent pages, TXT, EPUB and JSON restore')
 
+
+    def undo(popup, accept, count):
+        dialogs = []
+
+        def observe(event):
+            if event.get('sessionId') != popup.session:
+                return
+            message = json.loads(event['message'])
+            if message.get('method') == 'Page.javascriptDialogOpening':
+                dialogs.append(message['params'])
+
+        popup.browser.on('Target.receivedMessageFromTarget', observe)
+        try:
+            popup.send('Page.enable')
+            popup.evaluate("setTimeout(()=>document.querySelector('#collector-undo').click(),0)")
+            wait_until(popup.reader, lambda: dialogs)
+            assert dialogs[0]['type'] == 'confirm' and f'第 {count} 页' in dialogs[0]['message']
+            popup.send('Page.handleJavaScriptDialog', {'accept': accept})
+            popup.count(count-int(accept))
+        finally:
+            popup.browser.remove_listener('Target.receivedMessageFromTarget', observe)
+
+
+    def snapshot(session, extension, reader, filename):
+        popup = ActionPopup(session, reader, session.send('Target.createTarget', {
+            'url': f'chrome-extension://{extension}/popup.html', 'background': True}))
+        wait_until(reader, lambda: popup.evaluate("document.querySelector('#collector-backup')?.disabled === false"))
+        popup.click('#backup-panel summary')
+        backup = download(popup, '#collector-backup', filename)
+        popup.close()
+        return json.loads(backup.read_text(encoding='utf-8'))['session']
+
+
+    with TemporaryDirectory(prefix='copyfree-undo-') as profile, sync_playwright() as playwright:
+        context, session, extension = launch(playwright, profile)
+        reader = context.pages[0]
+        reader.goto(URL)
+        popup = open_popup(session, extension, reader)
+        popup.count(0)
+        wait_until(reader, lambda: popup.evaluate("""(()=>{
+          const undo=document.querySelector('#collector-undo');
+          const rect=undo.getBoundingClientRect();
+          return undo.disabled && rect.width>0 && rect.height>0 &&
+            rect.right<=document.body.clientWidth &&
+            document.body.scrollWidth===document.body.clientWidth &&
+            document.querySelector('#maintenance').hidden &&
+            !document.querySelector('#collector-clear').getClientRects().length;
+        })()"""))
+        for count in (1, 2):
+            wait_until(reader, lambda: popup.evaluate("!document.querySelector('#record-page').disabled"))
+            popup.click('#record-page')
+            popup.count(count)
+            wait_until(reader, lambda: popup.evaluate("!document.querySelector('#collector-undo').disabled"))
+            popup.close()
+            if count == 1:
+                reader.get_by_role('button', name='Next page').click()
+                popup = open_popup(session, extension, reader)
+                popup.count(1)
+        before = snapshot(session, extension, reader, 'undo_before.json')
+        popup = open_popup(session, extension, reader)
+        popup.count(2)
+        undo(popup, False, 2)
+        popup.close()
+        assert snapshot(session, extension, reader, 'undo_cancelled.json') == before
+        popup = open_popup(session, extension, reader)
+        popup.count(2)
+        undo(popup, True, 2)
+        popup.close()
+        assert snapshot(session, extension, reader, 'undo_after.json')['pages'] == before['pages'][:1]
+        context.close()
+
+        context, session, extension = launch(playwright, profile)
+        reader = context.pages[0]
+        reader.goto(URL)
+        popup = open_popup(session, extension, reader)
+        popup.count(1)
+        undo(popup, True, 1)
+        assert popup.evaluate("document.querySelector('#collector-undo').disabled")
+        popup.close()
+        popup = open_popup(session, extension, reader)
+        popup.count(0)
+        wait_until(reader, lambda: popup.evaluate("!document.querySelector('#record-page').disabled"))
+        popup.click('#record-page')
+        popup.count(1)
+        context.close()
+    print('PASS: installed toolbar undo visibility, cancellation, exact retained page, restart, empty session and recording again')
 
     if os.environ.get('COPYFREE_PUBLIC_PREVIEW') == '1':
         with TemporaryDirectory(prefix='copyfree-public-') as profile, sync_playwright() as playwright:

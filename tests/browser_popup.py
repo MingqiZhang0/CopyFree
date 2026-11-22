@@ -51,12 +51,14 @@ with sync_playwright() as p:
         page.add_script_tag(content=(root/script).read_text(encoding='utf-8'))
     page.wait_for_timeout(350)
     assert page.locator('#collector-count').inner_text()=='0 页'
+    expect(page.locator('#collector-undo')).to_be_visible()
+    expect(page.locator('#collector-undo')).to_be_disabled()
     assert not js_errors,js_errors
     page.locator('#record-page').click()
     page.wait_for_timeout(300)
     assert page.locator('#collector-count').inner_text()=='1 页',page.locator('#message').inner_text()
     assert page.locator('button:visible').evaluate_all('(buttons)=>buttons.map(b=>b.id)') == [
-        'record-page', 'collector-copy', 'collector-export', 'collector-epub']
+        'record-page', 'collector-copy', 'collector-export', 'collector-epub', 'collector-undo']
     page.locator('#collector-copy').click()
     expect(page.locator('#message')).to_contain_text('1')
     assert page.evaluate('window.__copied') == next(iter(
