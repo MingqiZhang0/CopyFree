@@ -179,7 +179,7 @@
     if(!url)context.resources.warnings.push({code:'unresolved-or-unsafe-link',detail:href.slice(0,160)});
     return url;
   }
-  function epubStyle(node,parent=null,baseline=16) {
+  function epubStyle(node,parent=null,baseline=16,layoutWrapper=false) {
     const s=node.visual||{},base=parent?.visual||{};
     const out=[];
     const childFont=Number(s.fontSizePx),parentFont=Number(base.fontSizePx)||baseline;
@@ -200,7 +200,8 @@
     if(['center','right','left','justify'].includes(s.textAlign)&&s.textAlign!==base.textAlign&&
       ['p','figcaption','caption','div','td','th'].includes(node.tag))out.push('text-align:'+s.textAlign);
     if(s.verticalAlign==='super'||s.verticalAlign==='sub')out.push('vertical-align:'+s.verticalAlign);
-    if(s.whiteSpace?.startsWith('pre')&&base.whiteSpace!==s.whiteSpace)out.push('white-space:pre-wrap');
+    if(s.whiteSpace?.startsWith('pre')&&base.whiteSpace!==s.whiteSpace)
+      out.push('white-space:'+(layoutWrapper&&s.whiteSpace==='pre-line'?'pre-line':'pre-wrap'));
     return out.length?' style="'+escapeXml(out.join(';'))+'"':'';
   }
   function structureText(node){
@@ -256,22 +257,38 @@
     return node.tag==='span'&&layoutAttributes(node.attrs)&&!epubStyle(node,parent,baseline)&&
       (!node.visual?.direction||node.visual.direction===parent?.visual?.direction);
   }
-  function paragraphWrapper(node,parent,context) {
-    const children=node.children||[];
+  function layoutDefinition(node) {
     const attrs=node.attrs||{};
-    if(node.tag!=='dfn'||parent?.tag!=='p'||parent.children.length!==1||
-       !layoutAttributes(attrs,['splited'])||/(?:^|[\s_-])(?:term|definition|dfn)(?:$|[\s_-])/i.test(attrs.class||''))
+    return node.tag==='dfn'&&layoutAttributes(attrs,['splited'])&&
+      !/(?:^|[\s_-])(?:term|definition|dfn)(?:$|[\s_-])/i.test(attrs.class||'');
+  }
+  function plainSpan(node) {
+    return node.tag==='span'&&node.children?.length&&node.children.every(part=>part.type==='text');
+  }
+  function readerParagraphWrapper(node,baseline) {
+    if(!layoutDefinition(node)||!Object.hasOwn(node.attrs||{},'splited')||node.attrs.class?.trim())
       return false;
-    const plainSpan=child=>child.tag==='span'&&child.children?.length&&
-      child.children.every(part=>part.type==='text');
-    const readerSplit=Object.hasOwn(attrs,'splited')&&
-      /^https:\/\/(?:read|reader)\.douban\.com\/reader\/ebook\/\d+\//.test(context.baseUrl);
-    if(readerSplit)return children.filter(plainSpan).length>=2&&children.every(child=>
-      (plainSpan(child)||(!child.children?.length&&neutralSpan(child,node,context.baseline)))&&
+    const children=node.children||[];
+    return children.filter(plainSpan).length>=2&&children.every(child=>
+      (plainSpan(child)||(!child.children?.length&&neutralSpan(child,node,baseline)))&&
       /(?:^|\s)word(?:\s|$)/.test(child.attrs?.class||'')&&
       /^\d+$/.test(child.attrs?.['data-offset']||'')&&
       /^\d+$/.test(child.attrs?.['data-length']||''));
-    if(Object.hasOwn(attrs,'splited')||children.length<16||
+  }
+  function paragraphWrapper(node,parent,context) {
+    if(parent?.tag!=='p'||!layoutDefinition(node))return false;
+    if(Object.hasOwn(node.attrs||{},'splited')){
+      if(!/^https:\/\/(?:read|reader)\.douban\.com\/reader\/ebook\/\d+\//.test(context.baseUrl))
+        return false;
+      // Stitching appends the fragments as siblings. Require evidence for every
+      // sibling before changing any wrapper in the paragraph.
+      const {readerWrapperParents,baseline}=context;
+      if(!readerWrapperParents.has(parent))
+        readerWrapperParents.set(parent,parent.children.every(child=>readerParagraphWrapper(child,baseline)));
+      return readerWrapperParents.get(parent);
+    }
+    const children=node.children||[];
+    if(parent.children.length!==1||children.length<16||
        !children.every(child=>plainSpan(child)&&neutralSpan(child,node,context.baseline)))return false;
     const lengths=children.map(child=>Array.from(structureText(child)).length);
     return lengths.every(length=>length===1)||
@@ -286,7 +303,7 @@
     const t=node.tag,attrs=node.attrs||{};
     const wrapper=paragraphWrapper(node,parent,context);
     const style=epubStyle(wrapper?{...node,visual:{...node.visual,fontStyle:parent.visual?.fontStyle}}:node,
-      parent,context.baseline);
+      parent,context.baseline,wrapper);
     if(['img','canvas','svg'].includes(t)) {
       const alt=node.media?.alt||'[图像]';
       const image=registerImage(node,context.resources);
@@ -382,7 +399,8 @@
       context.resources.warnings.push({code:'structure-text-mismatch',detail:block.text.slice(0,75)});
       return null; // never present reconstructed markup with mismatched plain text
     }
-    const own={...context,ownIds:context.blockIds.get(block),baseUrl:block.sourceUrl||''};
+    const own={...context,ownIds:context.blockIds.get(block),baseUrl:block.sourceUrl||'',
+      readerWrapperParents:new WeakMap()};
     const anchor=anchorAttr(tree,own);
     if(block.kind==='pre')return '<pre'+anchor+'>'+fragment(block.text)+'</pre>';
     if(block.kind==='table'&&tree.tag==='table')return renderTreeNode(tree,own);

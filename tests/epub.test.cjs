@@ -54,3 +54,52 @@ const termWrapped=build([{...b('paragraph','年份2026'),sourceUrl:'https://read
 assert.ok(Buffer.from(termWrapped.bytes).toString('utf8').includes('<dfn style="font-style:italic">年份2026</dfn>'));
 if(process.env.COPYFREE_TEST_ARTIFACTS)
   fs.writeFileSync(path.join(process.env.COPYFREE_TEST_ARTIFACTS,'copyfree-semantic-wrappers.epub'),markup.bytes);
+const readerUrl='https://read.douban.com/reader/ebook/1/';
+const layoutSplit=(offset,parts,visual={},attrs={})=>element('dfn',parts.map((text,index)=>
+  word(offset+parts.slice(0,index).join('').length,text)),{splited:'',...attrs},visual);
+const renderParagraph=(children,text,sourceUrl=readerUrl)=>build([{
+  ...b('paragraph',text),sourceUrl,source:{paragraphId:'fixture'},
+  provenance:[{page:1},{page:2}],originalEvidence:{nodes:[]},
+  contentTree:element('p',children,{}, {whiteSpace:'normal',fontStyle:'normal'}),
+}],{title:'Joined reader fragments'});
+const chapterText=book=>Buffer.from(book.bytes).toString('utf8').match(/<body[^>]*>[\s\S]*?<\/body>/g)[0];
+const first=['甲🚀','e\u0301，'];
+const second=[' Ｂ  字\u00a0','\n English。'];
+const third=['再  一','\n段。'];
+const left=layoutSplit(0,first,{fontStyle:'italic'});
+const right=layoutSplit(first.join('').length,second,{fontStyle:'italic',whiteSpace:'pre-wrap'});
+const last=layoutSplit([...first,...second].join('').length,third,{whiteSpace:'pre-line'});
+const twoParts=[...first,...second].join('');
+const two=renderParagraph([left,right],twoParts);
+assert.ok(chapterText(two).includes('<p>'+first.join('')+
+  '<span style="white-space:pre-wrap">'+second.join('').replace('\n','<br/>')+'</span></p>'));
+const three=renderParagraph([left,right,last],twoParts+third.join(''));
+assert.ok(chapterText(three).includes('<p>'+first.join('')+
+  '<span style="white-space:pre-wrap">'+second.join('').replace('\n','<br/>')+'</span>'+
+  '<span style="white-space:pre-line">'+third.join('').replace('\n','<br/>')+'</span></p>'));
+assert.equal((chapterText(renderParagraph([left,right],twoParts,'https://other.example/'))
+  .match(/<dfn\b/g)||[]).length,2);
+const mixed=renderParagraph([left,literal('原文'),definition,
+  element('a',[literal('脚注')],{href:'#term-1',role:'doc-noteref'}),
+  layoutSplit(0,['定','义'],{},{id:'term-1',title:'定义',role:'term',lang:'zh',dir:'ltr'}),
+  element('ruby',[literal('字'),element('rt',[literal('zì')])]),
+  element('em',[literal('强调')]),element('strong',[literal('重点')])],
+  first.join('')+'原文术语脚注定义字zì强调重点');
+assert.match(chapterText(mixed),/<dfn[^>]*>甲🚀e\u0301，<\/dfn>原文<dfn title="术语">术语<\/dfn>/u);
+assert.match(chapterText(mixed),/<a href="#(cf-id-\d+)" epub:type="noteref">脚注<\/a><dfn id="\1" dir="ltr" lang="zh" xml:lang="zh" title="定义">定义<\/dfn><ruby>字<rt>zì<\/rt><\/ruby><em>强调<\/em><strong>重点<\/strong>/u);
+for(const attrs of [{id:'target'},{role:'term'},{title:'定义'},{class:'glossary'},{'aria-label':'定义'}]){
+  const book=renderParagraph([left,layoutSplit(0,['定','义'],{},attrs)],first.join('')+'定义');
+  assert.equal((chapterText(book).match(/<dfn\b/g)||[]).length,2);
+}
+const incomplete=layoutSplit(0,['两','字']);
+delete incomplete.children[0].attrs['data-length'];
+assert.equal((chapterText(renderParagraph([left,incomplete],first.join('')+'两字'))
+  .match(/<dfn\b/g)||[]).length,2);
+const input=[{...b('paragraph',twoParts),sourceUrl:readerUrl,source:{paragraphId:'fixture'},
+  contentTree:element('p',[left,right]),provenance:[{page:1},{page:2}],originalEvidence:{nodes:[]}}];
+const snapshot=structuredClone(input);
+build(input,{title:'Input immutability'});
+assert.deepEqual(input,snapshot);
+if(process.env.COPYFREE_TEST_ARTIFACTS)
+  fs.writeFileSync(path.join(process.env.COPYFREE_TEST_ARTIFACTS,'copyfree-joined-wrappers.epub'),three.bytes);
+console.log('PASS: joined reader wrappers, whitespace, Unicode, source guards and immutable evidence.');
