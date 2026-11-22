@@ -225,7 +225,8 @@
         if(!Array.isArray(node.rects)||node.rects.length>256||node.rects.some(rect=>
           !Array.isArray(rect)||rect.length!==4||!rect.every(Number.isFinite)))invalid();
         if(node.type===3){
-          keys.push('value','visibility');
+          keys.push('value','visibility','liveNode');
+          if(node.liveNode!==undefined&&(typeof node.liveNode!=='string'||!/^[a-f0-9]{32}$/.test(node.liveNode)))invalid();
           const v=node.visibility;
           if(!string(node.value,160000)||!plain(v)||!Array.isArray(v.ranges)||v.ranges.length>80000||
              v.ranges.some((r,j)=>!Array.isArray(r)||r.length!==2||!r.every(isIndex)||

@@ -45,4 +45,29 @@ assert.equal(JSON.stringify(pages),old);
 // 11. Interleaved repeat including literal same sentence at boundary not removed.
 pages=[P(B('原文重复。',true)),P(B('原文重复。'))];
 assert.equal(join(pages),'原文重复。原文重复。');
-console.log('PASS: 11 paragraph boundary / append-only / manual override regression tests');
+// Range proof does not depend on matching paragraph labels or characters
+// adjacent to the seam. One live-node key is shared only by the fixture rows.
+function observed(value,start,end,{key='node',id='reader-id',chapter='one'}={}) {
+ const text=value.slice(start,end),ranges=[[start,end]];
+ return {sourceUrl:'https://fixture.test/reader',originalEvidence:{nodes:[{type:3,value,liveNode:key,visibility:{ranges}}]},
+   blocks:[{kind:'paragraph',text,source:{paragraphId:id,chapterId:chapter},
+    witness:[{node:0,ranges}],contentTree:{type:'element',tag:'p',children:[{type:'text',text}]}}]};
+}
+for(const [left,right] of [['走进房间','间或回头'],['Wait…','…then go'],['word ',' tail'],['seen','north']]){
+ const seam=merge([observed(left,0,left.length),observed(right,0,right.length,{key:'different-node'})]).seams[0];
+ assert.equal(seam.evidence,'weak-text-match');
+ assert.equal(seam.mode,'paragraph');
+}
+const same='第一段，段尾。';
+assert.equal(merge([observed(same,0,4),observed(same,4,same.length)]).seams[0].source,'same-live-node-contiguous');
+const source=[observed(same,0,5),observed(same,4,same.length)];
+const snapshot=JSON.stringify(source);
+const rebuilt=merge(source);
+assert.equal(rebuilt.text,same);
+assert.deepEqual(rebuilt.seams[0].omitted,{node:0,range:[4,5],page:2});
+assert.deepEqual(rebuilt.blocks[0].provenance[1].witness[0].ranges,[[5,same.length]]);
+assert.equal(JSON.stringify(source),snapshot);
+assert.equal(merge([source[1],source[1]]).seams[0].mode,'paragraph');
+assert.equal(merge([source[0],observed(same,4,same.length,{chapter:'two'})]).seams[0].source,'different-chapter-ids');
+assert.equal(merge([source[0],observed('Different text',0,9,{key:'another'})]).seams[0].source,'unverified-paragraph-id');
+console.log('PASS: legacy seams, manual overrides, weak matches and original UTF-16 range evidence');

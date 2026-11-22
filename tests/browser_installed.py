@@ -18,7 +18,7 @@ PAGES = [
     '<h1>Same title</h1><p data-paragraph-id="shared">The lamp lit </p>',
     '<p data-paragraph-id="shared"><em>the room.</em></p><p data-paragraph-id="overlap">ABCDEFGHIJ</p>',
     '<p data-paragraph-id="overlap">HIJKLMNOP</p><blockquote><p>Keep this quote.</p></blockquote>'
-    '<h1>Same title</h1><p><a href="#note">See note</a>.</p><p id="note">A note.</p>',
+    '<h1>Same title</h1><p><a href="#note" role="doc-noteref">See note</a>.</p><p id="note" role="doc-footnote">A note.</p>',
 ]
 
 
@@ -172,6 +172,16 @@ with TemporaryDirectory(prefix='copyfree-installed-') as profile, sync_playwrigh
         'url': f'chrome-extension://{extension}/popup.html', 'background': True})
     popup = ActionPopup(session, reader, target)
     popup.count(3)
+    # The fixture knows this is a continuation. The separate source nodes do
+    # not prove it to the extension, so use the existing manual seam control.
+    popup.evaluate("""(() => {
+      CopyFreeOpenMaintenance();
+      const page=document.querySelector('#collector-seam-page');
+      page.value='2';page.dispatchEvent(new Event('change'));
+      const join=document.querySelector('#collector-join');
+      join.value='join';join.dispatchEvent(new Event('change'));
+    })()""")
+    wait_until(reader, lambda:'衔接已更新' in popup.evaluate("document.querySelector('#message').textContent"))
     popup.send('Emulation.setFocusEmulationEnabled', {'enabled': True})
     popup.click('#collector-copy')
     wait_until(reader, lambda: '已复制' in popup.evaluate("document.querySelector('#message').textContent"))
@@ -202,7 +212,7 @@ with TemporaryDirectory(prefix='copyfree-installed-') as profile, sync_playwrigh
     audit_path = download(popup, '#collector-audit-report', 'copyfree_installed_audit.json')
     audit = json.loads(audit_path.read_text(encoding='utf-8'))
     assert [seam['source'] for seam in audit['seams']] == [
-        'matching-paragraph-id', 'matching-id-overlapping-text']
+        'manual', 'matching-id-overlapping-text']
     assert audit['seams'][1]['uncertain']
     assert audit['reconstruction'] == []
     assert [entry['page'] for entry in audit['outputWitnesses'][1]] == [1, 2]
@@ -224,8 +234,66 @@ with TemporaryDirectory(prefix='copyfree-installed-') as profile, sync_playwrigh
         assert chapters[0].find('.//x:blockquote/x:p', X).text == 'Keep this quote.'
         link = next(el for el in chapters[1].findall('.//x:a', X) if el.text == 'See note')
         target = link.get('href').split('#', 1)[1]
-        assert any(el.get('id') == target for el in chapters[1].iter())
-    # Restricted page must fail before recording and preserve three pages.
+        semantic = '{http://www.idpf.org/2007/ops}type'
+        assert link.get(semantic) == 'noteref'
+        note = chapters[1].find('.//x:aside', X)
+        assert note.get('id') == target and note.get(semantic) == 'footnote'
+    popup.close()
+    # Reflow and scroll one actual text node while leaving cached pages hidden.
+    ranges_url = URL + '-ranges'
+    context.route(ranges_url, lambda route: route.fulfill(content_type='text/html', body="""
+        <main><div id="clip" style="width:10ch;overflow:hidden;font:20px monospace">
+        <p style="width:max-content;margin:0">ABCDEFGHIJKLMNOP</p></div>
+        <div style="display:none">CACHED ADJACENT PAGE</div></main>
+        <button onclick="const c=document.querySelector('#clip');c.style.fontSize='24px';c.style.width='9ch';
+            c.scrollLeft=c.querySelector('p').getBoundingClientRect().width*7/16">
+        Reflow and advance</button>"""))
+    reader.goto(ranges_url)
+    targets = session.send('Target.getTargets', {'filter': [{'type': 'tab'}]})['targetInfos']
+    tab = next(target for target in targets if target['url'] == ranges_url)
+    session.send('Extensions.triggerAction', {'id': extension, 'targetId': tab['targetId']})
+    popup = ActionPopup(session, reader, session.send('Target.createTarget', {
+        'url': f'chrome-extension://{extension}/popup.html', 'background': True}))
+    popup.count(0)
+    for index in (1, 2, 3):
+        if index == 2:
+            reader.set_viewport_size({'width': 900, 'height': 700})
+            reader.get_by_role('button', name='Reflow and advance').click()
+        wait_until(reader, lambda: popup.evaluate("!document.querySelector('#record-page').disabled"))
+        popup.click('#record-page')
+        popup.count(index)
+    range_txt = download(popup, '#collector-export', 'copyfree_live_ranges.txt')
+    popup.evaluate('CopyFreeOpenMaintenance()')
+    range_audit = download(popup, '#collector-audit-report', 'copyfree_live_ranges.json')
+    audit = json.loads(range_audit.read_text(encoding='utf-8'))
+    assert range_txt.read_text(encoding='utf-8-sig') == 'ABCDEFGHIJKLMNOP\nHIJKLMNOP', (range_txt.read_text(encoding='utf-8-sig'),audit['seams'],audit['reconstruction'])
+    assert audit['seams'][0]['source'] == 'same-live-node-overlap'
+    assert audit['seams'][0]['retained']['page'] == 1
+    assert audit['seams'][0]['omitted']['page'] == 2
+    assert audit['seams'][0]['omitted']['range'] == [7,10]
+    assert audit['outputWitnesses'][0][1]['witness'][0]['ranges'] == [[10,16]]
+    assert audit['seams'][1]['source'] == 'same-live-node-repeat'
+    range_book = download(popup, '#collector-epub', 'copyfree_live_ranges.epub')
+    with ZipFile(range_book) as book:
+        chapter = ET.fromstring(book.read('OEBPS/chapter-001.xhtml'))
+        assert [''.join(el.itertext()) for el in chapter.findall('.//x:p', X)] == [
+            'ABCDEFGHIJKLMNOP', 'HIJKLMNOP']
+    popup.close()
+    # Render extracted XHTML with the EPUB stylesheet in Chromium.
+    with ZipFile(epub_path) as book:
+        css = book.read('OEBPS/styles.css').decode()
+        chapter = book.read('OEBPS/chapter-001.xhtml').decode()
+    preview = context.new_page()
+    preview.route('https://epub-preview.test/**', lambda route: route.fulfill(
+        content_type='text/css' if route.request.url.endswith('.css') else 'application/xhtml+xml',
+        body=css if route.request.url.endswith('.css') else chapter))
+    preview.goto('https://epub-preview.test/chapter-001.xhtml')
+    assert preview.locator('blockquote p').inner_text() == 'Keep this quote.'
+    assert preview.locator('blockquote').evaluate("(e)=>parseFloat(getComputedStyle(e).borderLeftWidth)") > 0
+    assert preview.locator('em').evaluate("(e)=>getComputedStyle(e).fontStyle") == 'italic'
+    preview.close()
+
+    # Restricted page must fail before recording.
     reader.goto('chrome://version/')
     popup = ActionPopup(session, reader, session.send('Target.createTarget', {
         'url': f'chrome-extension://{extension}/popup.html', 'background': True}))

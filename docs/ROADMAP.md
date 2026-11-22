@@ -106,3 +106,12 @@ three page selections, real clipboard and downloads, backup/restore, and
 XHTML/TOC/spine verification. The public preview received a separate
 single-page installed extension check. Retain open coverage for authenticated
 or multi-page real-reader sessions and standalone EPUB reader rendering.
+
+### P2-B cross-page evidence and reading quality
+
+An observed live DOM text node can justify one contiguous or verified partial
+overlap seam without editing source observations. Replaced nodes, richer
+multi-node overlaps, and websites that expose no stable cross-page offsets
+remain conservative. EPUB note semantics and an XHTML display check are
+covered, and official EPUBCheck is required in CI. Standalone EPUB readers
+and authenticated or multi-page real-reader sessions remain open.

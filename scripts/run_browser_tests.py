@@ -35,8 +35,10 @@ with TemporaryDirectory(prefix='copyfree-suite-') as output:
     jar = os.environ.get('COPYFREE_EPUBCHECK_JAR')
     if jar:
         print('\n=== Official EPUBCheck ===', flush=True)
-        results = [subprocess.run(['java', '-jar', jar, str(epub)]).returncode
-                   for epub in sorted(Path(output).glob('*.epub'))]
+        books = sorted(Path(output).glob('*.epub'))
+        if not Path(jar).is_file() or not books:
+            sys.exit('Official EPUBCheck jar or generated EPUBs are missing.')
+        results = [subprocess.run(['java', '-jar', jar, str(epub)]).returncode for epub in books]
         if any(results):
             sys.exit('Official EPUBCheck failed on one or more fixtures.')
     else:

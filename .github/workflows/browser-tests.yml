@@ -15,4 +15,18 @@ jobs:
           python-version: '3.13'
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m playwright install --with-deps chromium
-      - run: npm run test:full
+      - name: Install verified W3C EPUBCheck 5.4.0
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --output epubcheck-5.4.0.zip \
+            https://github.com/w3c/epubcheck/releases/download/v5.4.0/epubcheck-5.4.0.zip
+          echo '33350c61038e71dfb3d45a76aed04bf5481e6d5500cb780f6e98db8bbd15a28c  epubcheck-5.4.0.zip' | sha256sum --check --strict
+          unzip -q epubcheck-5.4.0.zip
+          test -f "$RUNNER_TEMP/epubcheck-5.4.0/epubcheck.jar"
+          echo "COPYFREE_EPUBCHECK_JAR=$RUNNER_TEMP/epubcheck-5.4.0/epubcheck.jar" >> "$GITHUB_ENV"
+      - name: Run browser, ZIP/XML and official EPUBCheck
+        run: |
+          test -f "${COPYFREE_EPUBCHECK_JAR:?Official EPUBCheck is required}"
+          npm run test:full

@@ -623,6 +623,9 @@ function captureStructuredPage(mode) {
   // Text with no eligible glyphs and other excluded branches never contribute
   // source values. A partially visible node retains its whole nodeValue.
   const originalEvidence={version:1,nodes:[]};
+  // The isolated-world map only correlates the same live node. Navigation,
+  // replacement, and browser restart create new identities.
+  const liveNodes=globalThis.__copyFreeLiveTextNodes ||= new WeakMap();
   let originalChars=0;
   function observe(node,parent,index,depth) {
     if(exceeded)return;
@@ -646,6 +649,11 @@ function captureStructuredPage(mode) {
     let bounds;
     if(type===3) {
       row.value=node.nodeValue;
+      if(!liveNodes.has(node)){
+        const bytes=crypto.getRandomValues(new Uint8Array(16));
+        liveNodes.set(node,Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join(''));
+      }
+      row.liveNode=liveNodes.get(node);
       originalChars+=row.value.length;
       if(originalChars>MAX_TEXT){
         exceeded=true;warn('original-text-limit',pathFor(node),'Original node values exceed text budget','error');return;

@@ -349,3 +349,34 @@ with no matching navigation entry. Download files were removed from the test
 output, and no reading text is retained in the repository. This is single-page
 public-preview verification. Authenticated flows and standalone EPUB reader
 rendering were not exercised.
+
+## P2-B source ranges, note semantics and validation
+
+`node tests/stitch.test.cjs` distinguishes weak Chinese, English,
+punctuation and space boundaries from provenance-backed contiguous and
+overlapping ranges. It also checks ID reuse, chapter conflict, repeated page
+observations, exact output ranges and unchanged source objects. The previous
+single-character test classified the coincidental match as ordinary overlap.
+The previous EPUB renderer also omitted explicit footnote semantics.
+
+`python tests/browser_installed.py` retains the three-page fixture and
+confirms the prior known continuation through the existing manual seam
+control. A second installed scenario resizes Chromium and changes font
+size and clipping on the same live paragraph. The first two recordings
+observe [0, 10) and [7, 16). The output emits [0, 16) once with two source
+witnesses, identifying [7, 10) from page two as omitted and page one's
+output witness as the retained occurrence. Re-recording [7, 16) retains a
+separate paragraph. The cached sibling stays outside the captured text.
+The EPUB chapter paragraphs and the original-note link and target are checked.
+
+On Windows 11 Chromium 156.0.8078.4, the generated chapter XHTML was rendered
+with the exported CSS. The test checks visible quote text, quote border and
+italic emphasis. This is an XHTML preview. A standalone EPUB reader was
+not tested. The installed public Douban single-page test passed. A separate
+public navigation probe found no available next-page control in its initial
+state. Real-site pagination and authenticated readers remain open.
+
+GitHub browser CI downloads the official W3C EPUBCheck 5.4.0 distribution,
+verifies the pinned release SHA-256, and requires the JAR and actual EPUBCheck
+execution. ZIP/XML, navigation and spine checks remain separate. Local
+`npm run test:full` runs official EPUBCheck when COPYFREE_EPUBCHECK_JAR is set.

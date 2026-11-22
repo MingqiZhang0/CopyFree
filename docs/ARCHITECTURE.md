@@ -212,3 +212,27 @@ When the first portion of the upcoming text matches a suffix of the previous
 portion, an automatic join is deferred and audited. Both observations and
 their full output text remain present as separate paragraphs. A user-confirmed
 seam override keeps precedence.
+
+## P2-B cross-page source ranges
+
+New text observations have an optional random live-node identifier from a
+WeakMap in the isolated document world. The identifier survives another
+manual capture of the same DOM node. It does not establish identity across
+navigation, node replacement, or browser restart. Legacy pages have no such
+field and remain valid v2/v3/v4 data.
+
+A proven seam requires the same URL, same live node and entire saved node
+value, and two exact forward UTF-16 observations from the stored ranges.
+Explicit source conflicts block proof. A contiguous range joins directly.
+A partial forward overlap can emit the shared range once while recording both
+page/node intervals in the audit and limiting the second output witness to
+its emitted range. Fully repeated captures remain separate. A repeat whose
+previous output witness cannot account for the whole overlap also remains
+separate. No source text or IndexedDB record is edited during export.
+
+Short matches and matches composed mainly of punctuation or whitespace are
+weak text similarities. A reused paragraph ID alone cannot authorize a join
+for new captures. Historical pages retain their prior behavior, and a manual
+seam decision still takes precedence. Explicit footnote targets are emitted
+with their anchor inside an EPUB footnote aside. Explicit note references are
+typed when the internal link resolves.

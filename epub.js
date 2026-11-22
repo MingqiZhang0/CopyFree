@@ -258,7 +258,11 @@
     let a=anchorAttr(node,context);
     if(safeTag==='a') {
       const href=resolveLink(attrs.href,context);
-      if(href)a+=' href="'+escapeXml(href)+'"';
+      if(href) {
+        a+=' href="'+escapeXml(href)+'"';
+        if(/^(?:chapter-\d+\.xhtml)?#/.test(href)&&
+          (attrs.role==='doc-noteref'||attrs['epub:type']==='noteref'))a+=' epub:type="noteref"';
+      }
     }
     if(safeTag==='td'||safeTag==='th')for(const key of ['colspan','rowspan']) {
       const n=Number(attrs[key]);if(Number.isInteger(n)&&n>1&&n<40)a+=' '+key+'="'+n+'"';
@@ -323,6 +327,9 @@
     if(block.kind==='table')return '<table'+anchor+'>'+inner+'</table>';
     if(block.kind==='list-item')return '<li'+anchor+'>'+inner+'</li>';
     if(block.kind==='heading')return anchor?'<span'+anchor+'>'+inner+'</span>':inner;
+    if(block.kind==='paragraph'&&anchor&&
+       (tree.attrs?.role==='doc-footnote'||tree.attrs?.['epub:type']==='footnote'))
+      return '<aside epub:type="footnote"'+anchor+'><p'+blockClass+'>'+inner+'</p></aside>';
     return '<p'+anchor+blockClass+'>'+inner+'</p>';
   }
   function renderBlocks(blocks,context) {
@@ -446,7 +453,7 @@ figcaption { font-size: .85em; line-height: 1.5; }
 .cover .credit { font-size: .88em; line-height: 1.65; margin: .05em 0; text-indent: 0; text-align: left; }
 .cover .rights { font-size: .72em; color: #77716a; line-height: 1.55; margin-top: 4.8em; text-align: left; text-indent: 0; }
 `;
-  const xhtmlHead=(title)=>`<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="zh-CN"><head><title>${escapeXml(title)}</title><meta charset="utf-8"/><link rel="stylesheet" type="text/css" href="styles.css"/></head>`;
+  const xhtmlHead=(title)=>`<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="zh-CN"><head><title>${escapeXml(title)}</title><meta charset="utf-8"/><link rel="stylesheet" type="text/css" href="styles.css"/></head>`;
   function build(blocks, opts={}) {
     const sourceInfo=frontInfoOf(blocks);
     const info={...sourceInfo,...Object.fromEntries(
