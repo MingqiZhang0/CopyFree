@@ -35,6 +35,7 @@ blockquote{border-left:2px solid gray}
   <blockquote><p>这是一段引文。</p></blockquote>
   <ul><li>第一条 <em>强调</em></li><li>第二条</li></ul>
   <figure><img id="sample-image" src="data:image/png;base64,PNGDATA" alt="像素图片"/><figcaption>插图说明</figcaption></figure>
+  <p><a href="#footnote-1"><img src="data:image/png;base64,PNGDATA" alt="链接图片"/></a></p>
   <div id="shadow-host"></div>
   <p id="footnote-1">注释内容。</p>
   <p><a href="javascript:alert('evil')">危险链接文字应保留，但不可携带可执行地址</a></p>
@@ -142,7 +143,14 @@ with zipfile.ZipFile(epub_path) as z:
  assert sum(len(doc.findall('.//x:td',names)) for doc in docs)>=2
  assert sum(len(doc.findall('.//x:ruby',names)) for doc in docs)>=1
  assert sum(len(doc.findall('.//x:rt',names)) for doc in docs)>=1
- assert sum(len(doc.findall('.//x:img',names)) for doc in docs)==1
+ images=[img for doc in docs for img in doc.findall('.//x:img',names)]
+ assert [img.get('alt') for img in images]==['像素图片','链接图片']
+ assert images[0].get('src')==images[1].get('src')
+ assert [f for f in files if f.endswith('.png')]==['OEBPS/'+images[0].get('src')]
+ assert all((img.get('width'),img.get('height'))==('1','1') for img in images)
+ assert any(doc.find('.//x:a/x:img',names) is not None for doc in docs)
+ assert any(doc.find('.//x:figure/x:figcaption',names).text=='插图说明'
+            for doc in docs if doc.find('.//x:figure/x:figcaption',names) is not None)
  assert sum(len(doc.findall('.//x:h3',names)) for doc in docs)>=1
  assert any('css-generated' in z.read(f).decode('utf-8') for f in files if f.endswith('.xhtml'))
  assert any('yellow' in z.read(f).decode('utf-8') or 'rgb(255, 255, 0)' in z.read(f).decode('utf-8') for f in files if f.endswith('.xhtml'))

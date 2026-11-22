@@ -15,6 +15,7 @@ order = [
     'browser_installed.py',
     'browser_long_session.py',
     'browser_deep_structure.py',
+    'browser_complex.py',
     'browser_reader_pagination.py',
     'browser_visibility.py',
     'browser_titlepage_structure.py',

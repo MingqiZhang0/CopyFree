@@ -233,10 +233,21 @@
       const binary=atob(encoded.base64),bytes=new Uint8Array(binary.length);
       if(bytes.length>1250000)throw new Error('Image exceeds export budget');
       for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+      const header=new DataView(bytes.buffer);
+      if(bytes.length<33||header.getUint32(0)!==0x89504e47||header.getUint32(4)!==0x0d0a1a0a||
+         header.getUint32(8)!==13||header.getUint32(12)!==0x49484452)
+        throw new Error('Invalid PNG header');
+      const width=header.getUint32(16),height=header.getUint32(20);
+      if(!width||!height)throw new Error('Invalid PNG dimensions');
+      const image={name,width,height};
       resources.items.push({path:'OEBPS/'+name,body:bytes});
-      resources.byPayload.set(encoded.base64,name);
-      return name;
+      resources.byPayload.set(encoded.base64,image);
+      return image;
     } catch(e) {resources.warnings.push({code:'image-encoding-invalid',detail:e.message});return null;}
+  }
+  function listStart(attrs) {
+    const start=attrs?.start;
+    return /^[+-]?\d{1,7}$/.test(start||'')?' start="'+Number(start)+'"':'';
   }
   function renderTreeNode(node,context,parent=null) {
     if(!node)return '';
@@ -246,8 +257,9 @@
     const t=node.tag,attrs=node.attrs||{},style=epubStyle(node,parent,context.baseline);
     if(['img','canvas','svg'].includes(t)) {
       const alt=node.media?.alt||'[图像]';
-      const src=registerImage(node,context.resources);
-      if(src)return '<img src="'+escapeXml(src)+'" alt="'+escapeXml(alt==='[图像]'?'':alt)+'"/>';
+      const image=registerImage(node,context.resources);
+      if(image)return '<img src="'+escapeXml(image.name)+'" alt="'+escapeXml(alt==='[图像]'?'':alt)+
+        '" width="'+image.width+'" height="'+image.height+'"/>';
       context.resources.warnings.push({code:'image-fallback',detail:t+': '+alt.slice(0,80)});
       return '<span class="media-fallback" role="img">'+escapeXml(alt)+'</span>';
     }
@@ -268,7 +280,7 @@
       const n=Number(attrs[key]);if(Number.isInteger(n)&&n>1&&n<40)a+=' '+key+'="'+n+'"';
     }
     if(safeTag==='th'&&['row','col','rowgroup','colgroup'].includes(attrs.scope))a+=' scope="'+attrs.scope+'"';
-    if(safeTag==='ol'&&/^\d{1,5}$/.test(attrs.start||''))a+=' start="'+Number(attrs.start)+'"';
+    if(safeTag==='ol')a+=listStart(attrs);
     if(safeTag==='bdo'&&['ltr','rtl'].includes(attrs.dir))a+=' dir="'+attrs.dir+'"';
     if(typeof attrs.lang==='string'&&/^[a-zA-Z0-9-]{2,35}$/.test(attrs.lang))a+=' lang="'+attrs.lang+'"';
     const children=(node.children||[]).map(child=>renderTreeNode(child,context,node)).join('');
@@ -358,7 +370,8 @@
         const type=block.listType==='ol'?'ol':'ul';
         const group=block.listGroup||'';
         if(list!==type || (group && listGroup && group!==listGroup)){
-          closeList();html+=`<${type}>`;list=type;listGroup=group;
+          const origin=block.source?.ancestors?.find(ancestor=>ancestor.tag===type);
+          closeList();html+='<'+type+(type==='ol'?listStart(origin?.attrs):'')+'>';list=type;listGroup=group;
         }
         html+=structured!==null?body:`<li>${body}</li>`;
         continue;
@@ -442,7 +455,7 @@ ruby rt { font-size: .55em; }
 table { border-collapse: collapse; margin: 1em 0; max-width: 100%; }
 th, td { border: 1px solid #777; padding: .25em .45em; vertical-align: top; }
 figure { margin: 1.1em auto; text-align: center; }
-figure img { max-width: 100%; height: auto; }
+img { max-width: 100%; height: auto; }
 figcaption { font-size: .85em; line-height: 1.5; }
 .media-fallback { font-style: italic; color: #666; }
 .css-generated { font-style: inherit; }

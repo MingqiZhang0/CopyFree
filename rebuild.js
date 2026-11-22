@@ -23,14 +23,30 @@ const CopyFreeRebuild = (() => {
           textIndent:css['text-indent'],lineHeight:css['line-height'],marginTop:css['margin-top'],
           marginBottom:css['margin-bottom'],letterSpacing:css['letter-spacing'],writingMode:css['writing-mode']}};
     });
+    const generated=rows.map(row=>{
+      if(row.excluded||row.type!==1)return [];
+      return row.pseudo.flatMap(([position,content,styleId])=>{
+        const style=styles[styleId];
+        if(position==='marker'||style?.display==='none'||style?.visibility==='hidden'||
+           style?.visibility==='collapse'||Number(style?.opacity)===0)return [];
+        // CSS escapes and expressions require the existing capture-time parser.
+        const literal=content.match(/^"([^"\\]*)"$/);
+        return [{position,styleId,text:literal?.[1]??null}];
+      });
+    });
     if(rows.some((row,i)=>!row.excluded&&(!nodes[i]||
-        (row.type===1&&(row.pseudo.length||unsupported.has(row.name))))))return missing('unsupported-runtime-structure');
+        (row.type===1&&unsupported.has(row.name)))))return missing('unsupported-runtime-structure');
+    if(generated.some(items=>items.some(item=>item.text===null)))return missing('generated-content-unresolved');
 
     const selected=new Set();
     for(let i=0;i<rows.length;i++){
       const node=nodes[i];
       if(!node)continue;
-      if(node.type==='element'&&terminals.has(node.tag))selected.add(i);
+      if(node.type==='element'&&terminals.has(node.tag)){
+        let ancestor=rows[i].parent;
+        while(ancestor>=0&&!['li','table'].includes(nodes[ancestor]?.tag))ancestor=rows[ancestor].parent;
+        if(ancestor<0)selected.add(i);
+      }
       if(node.type==='text'&&node.text.trim()) {
         let fallback=-1,parent=rows[i].parent;
         while(parent>=0&&!terminals.has(nodes[parent]?.tag)){
@@ -58,14 +74,28 @@ const CopyFreeRebuild = (() => {
         if(node.text)refs.push({node:index,ranges:rows[index].visibility.ranges.map(range=>[...range])});
         return node.text?node:null;
       }
-      return {...node,children:children[index].map(child=>build(child,refs)).filter(Boolean)};
+      const pseudo=(position)=>generated[index].filter(item=>item.position===position&&item.text).map(item=>{
+        refs.push({node:index,pseudo:position,styleId:item.styleId,basis:'computed-literal'});
+        return {type:'generated',text:item.text,source:'::'+position};
+      });
+      return {...node,children:[...pseudo('before'),
+        ...children[index].map(child=>build(child,refs)).filter(Boolean),...pseudo('after')]};
     }
     function textOf(node) {
-      if(node.type==='text')return node.text;
+      if(node.type==='text'||node.type==='generated')return node.text;
       if(node.tag==='br'||node.tag==='hr')return '\n';
-      if(node.tag==='tr')return node.children.filter(child=>['td','th'].includes(child.tag)).map(textOf).join('\t');
-      const parts=node.children.map(textOf);
-      return ['table','tbody','thead','tfoot'].includes(node.tag)?parts.filter(x=>x.trim()).join('\n'):parts.join('');
+      if(node.tag==='table'){
+        const rows=[];
+        function visit(child){
+          if(child.type!=='element')return;
+          if(child.tag==='tr')rows.push(child.children.filter(cell=>['td','th'].includes(cell.tag)).map(textOf).join('\t'));
+          else child.children.forEach(visit);
+        }
+        visit(node);
+        const caption=node.children.find(child=>child.tag==='caption');
+        return [caption?textOf(caption):'',...rows].filter(Boolean).join('\n');
+      }
+      return node.children.map(textOf).join('');
     }
     const blocks=[];
     const baseline=candidates.map(i=>nodes[i]).find(n=>n.tag==='p'&&
@@ -103,8 +133,8 @@ const CopyFreeRebuild = (() => {
           chapterId:ancestry.map(n=>n.attrs?.['data-chapter-id']).find(Boolean)||null},
         classification:{method:legacyQuote?'offline-legacy-quote-rule':'offline-observations',
           signals:[quote?'reader-quote-class':tag]},
-        startsMidParagraph:rows[refs[0]?.node]?.visibility.before||false,
-        endsMidParagraph:rows[refs.at(-1)?.node]?.visibility.after||false});
+        startsMidParagraph:rows[refs[0]?.node]?.visibility?.before||false,
+        endsMidParagraph:rows[refs.at(-1)?.node]?.visibility?.after||false});
     }
     return blocks.length?{blocks}:missing('no-rebuildable-blocks');
   }

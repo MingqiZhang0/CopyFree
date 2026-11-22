@@ -380,3 +380,31 @@ GitHub browser CI downloads the official W3C EPUBCheck 5.4.0 distribution,
 verifies the pinned release SHA-256, and requires the JAR and actual EPUBCheck
 execution. ZIP/XML, navigation and spine checks remain separate. Local
 `npm run test:full` runs official EPUBCheck when COPYFREE_EPUBCHECK_JAR is set.
+
+## P2-C complex structure and reader acceptance
+
+| Structure | Evidence and output | Boundary |
+| --- | --- | --- |
+| Nested lists and ordered starts | Offline trees preserve hierarchy, item paragraphs, links and declared start | Optimum numbering across separately captured pages is unproven |
+| Tables | Offline caption, header/body/footer, spans, cells and explicit line breaks | Browser geometry is retained separately; EPUB reflows |
+| Image and figure | Captured PNGs, individual alt text, anchors and captions; ZIP and manifest references verified | No original file bytes; tainted, unloaded or oversized resources are audited |
+| CSS generated text | Exact unescaped computed strings rebuild offline with a pseudo witness | Unresolved counters, complex expressions and markers remain evidence with audit |
+| Quote and inline markup | Quote paragraphs, link anchors, ruby and emphasis retained | Unsupported block topology can still use the saved derived tree |
+
+`python tests/browser_complex.py` uses a Chromium capture restored from v4
+backup and verifies production offline preparation without fallback. The
+baseline rejected nested document blocks. Once container selection was fixed,
+the fixture exposed a second difference: capture had silently dropped a
+table cell line break. It now checks identical block text, exact nested list
+and table markup and unchanged original observations. The deep fixture tests
+two image occurrences with separate alt text and one packaged bitmap.
+
+The optional independent reader run uses official npm archives for EPUB.js
+0.3.93 (BSD-2-Clause) and JSZip 3.10.1 (MIT or GPL-3.0-or-later). Set
+COPYFREE_READER_BUNDLES to a directory containing their versioned .tgz files
+and run the full suite. The fixture verifies their npm SHA-512 digests.
+On Windows Chromium, EPUB.js directly opened the generated archives,
+followed their TOC and footnote, and rendered nested lists, a fitting table,
+Chinese quote text, ruby, an embedded image and a joined paragraph. This
+does not exercise a desktop reader or authenticated website. The optional
+renderer introduces no extension runtime or CI dependency.

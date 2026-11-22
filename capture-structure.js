@@ -402,9 +402,11 @@ function captureStructuredPage(mode) {
     }
     if(tag(el)==='li') {
       const marker=getComputedStyle(el,'::marker');
-      if(marker?.content && marker.content!=='normal' && marker.content!=='none')
+      if(marker?.content && marker.content!=='normal' && marker.content!=='none'){
+        warn('custom-marker-native-fallback',pathFor(el),'Custom marker retained as evidence; EPUB uses the native list marker');
         result.pseudoMarker={content:String(marker.content).slice(0,500),fontSize:marker.fontSize,color:marker.color,
           styleId:registerResolvedCSS(marker,pathFor(el)+'::marker')};
+      }
     }
     addPseudo(simplePseudoContent(el,'before'),'pseudoBefore','::before');
     if(el.shadowRoot)result.shadowMode='open';
@@ -423,7 +425,8 @@ function captureStructuredPage(mode) {
       }
     }
     addPseudo(simplePseudoContent(el,'after'),'pseudoAfter','::after');
-    if(!result.children.length && !result.media)return null;
+    if(!result.children.length&&!result.media&&
+       !['br','hr','wbr','td','th'].includes(result.tag))return null;
     return result;
   }
   const contentNodes=new Set(['p','h1','h2','h3','h4','h5','h6','li','pre','table','figure','figcaption','img','canvas','svg','hr']);

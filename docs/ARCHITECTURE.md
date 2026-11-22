@@ -236,3 +236,27 @@ for new captures. Historical pages retain their prior behavior, and a manual
 seam decision still takes precedence. Explicit footnote targets are emitted
 with their anchor inside an EPUB footnote aside. Explicit note references are
 typed when the internal link resolves.
+
+## P2-C structured reconstruction
+
+Offline reconstruction treats each list item and table as a container for
+its descendants. Nested items and cell paragraphs are not emitted again as
+top-level blocks. Caption and table rows use the same text projection as
+capture and EPUB. Empty table cells and line breaks survive capture.
+Top-level ordered lists get their declared start from the saved ancestor;
+nested list starts come from their own attributes.
+
+Exact, unescaped computed before/after strings can be reconstructed with a
+source node, style ID and pseudo-element witness. Unresolved expressions use
+the audited capture-time fallback. EPUB uses native list markers; custom
+marker styles and expressions remain evidence, with a fallback audit when
+they were observed. Ordinary list numbering does not become inline text.
+
+Image bytes in contentTree are derived PNG pixels. An HTML image may be
+downsampled to a 1600 px edge before encoding. Captured attributes and
+rectangles preserve placement evidence. Original container bytes and EXIF
+are not recovered. EPUB reuses identical payloads without combining their
+occurrences, declares bitmap width and height from the PNG header, and uses
+responsive sizing on inline and block images. Incomplete or inaccessible
+media remain explicitly audited; originalEvidence alone cannot reconstruct
+the saved PNG.

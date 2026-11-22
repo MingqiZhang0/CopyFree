@@ -75,7 +75,7 @@
     if(block.witness?.length!==1)return null;
     const {node,ranges}=block.witness[0];
     const row=page?.originalEvidence?.nodes?.[node];
-    if(row?.type!==3||!row.liveNode||ranges.length!==1)return null;
+    if(row?.type!==3||!row.liveNode||ranges?.length!==1)return null;
     const [start,end]=ranges[0];
     if(!row.visibility?.ranges?.some(([a,b])=>a===start&&b===end)||
        row.value.slice(start,end)!==block.text)return null;

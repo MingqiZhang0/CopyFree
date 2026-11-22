@@ -115,3 +115,12 @@ multi-node overlaps, and websites that expose no stable cross-page offsets
 remain conservative. EPUB note semantics and an XHTML display check are
 covered, and official EPUBCheck is required in CI. Standalone EPUB readers
 and authenticated or multi-page real-reader sessions remain open.
+
+### P2-C structured EPUB milestones
+
+Nested lists, declared starts, table containers with line breaks, simple
+generated strings and bitmap dimensions have regression coverage. EPUB.js
+opens actual generated archives in an optional validation lane. P3 should
+compare browser-visible source and reader output on consented multi-page
+and authenticated reader samples. Independent desktop and mobile reader
+compatibility, complex CSS counters and cross-page list numbering remain open.
