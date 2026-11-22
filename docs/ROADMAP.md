@@ -98,3 +98,11 @@ Future work can expand acceptance for generated text, nested blocks, and
 media-backed structures without changing the scope of raw collection.
 Continue measuring exclusion boundaries on real reader states, particularly
 frame layout and offscreen wrappers with positioned descendants.
+
+### P2-A installed browser and multi-page acceptance
+
+The installed MV3 Chromium regression covers native toolbar capture, restart,
+three page selections, real clipboard and downloads, backup/restore, and
+XHTML/TOC/spine verification. The public preview received a separate
+single-page installed extension check. Retain open coverage for authenticated
+or multi-page real-reader sessions and standalone EPUB reader rendering.

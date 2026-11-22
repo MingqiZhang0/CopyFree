@@ -54,6 +54,23 @@
         };
       });
   }
+  // Match a page suffix against the next page's prefix in linear time.
+  function hasBoundaryOverlap(previous,next) {
+    const length=Math.min(previous.length,next.length);
+    const prefix=new Uint32Array(length);
+    let matched=0;
+    for(let i=1;i<length;i++){
+      while(matched&&next[i]!==next[matched])matched=prefix[matched-1];
+      if(next[i]===next[matched])matched++;
+      prefix[i]=matched;
+    }
+    matched=0;
+    for(let i=previous.length-length;i<previous.length;i++){
+      while(matched&&previous[i]!==next[matched])matched=prefix[matched-1];
+      if(previous[i]===next[matched])matched++;
+    }
+    return matched>0;
+  }
   function decideSeam(previous,next,page) {
     if(page?.joinPrevious==='join'||page?.joinPrevious==='paragraph') {
       return {mode:page.joinPrevious,source:'manual',uncertain:false,evidence:'user-override'};
@@ -70,7 +87,7 @@
         return {mode:'paragraph',source:'different-chapter-ids',uncertain:true,evidence:'chapter-scope-conflict'};
       }
       if(id1===id2) {
-        if(previous.text===next.text || previous.text.endsWith(next.text) || next.text.startsWith(previous.text)) {
+        if(hasBoundaryOverlap(previous.text,next.text)) {
           // Could be a repeated recording of a partially overlapping reader page.
           return {mode:'paragraph',source:'matching-id-overlapping-text',uncertain:true,
             evidence:'same-id-but-text-overlap'};

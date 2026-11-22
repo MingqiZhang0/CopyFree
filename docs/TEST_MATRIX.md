@@ -315,3 +315,37 @@ production preparation path rebuilt all four blocks and produced a 6,190
 byte EPUB in memory with zero fallback decisions. This exercise used the
 production collector on a real page. The installed toolbar action and
 authenticated reader remain unverified.
+
+## P2-A installed extension verification
+
+Run `python tests/browser_installed.py` with Playwright >= 1.64 and the
+bundled full Chromium. The ordered browser runner includes this test and adds
+its EPUB to the ZIP/XML and optional EPUBCheck checks. The CDP toolbar action
+grants real activeTab permission. The installed manifest has no persistent host
+permission. A chrome:// page is rejected by the extension UI.
+
+Verified on Windows 11 with Chromium 156.0.8078.4. Three explicit fixture
+page selections produce three toolbar recordings, including after a browser
+restart. Follow-up original extension controls run in a background extension
+document because the headless toolbar popup can close on focus loss. The test
+checks clipboard (allowing Windows CRLF), complete TXT (UTF-8 BOM decoded),
+complete per-chapter XHTML paragraphs, spine, two distinct same-title TOC
+targets, inline emphasis, a quote and a valid internal note target. It restores
+the downloaded backup through the file input and compares the original evidence
+objects for all pages. Audit checks distinguish a matching paragraph seam from
+an uncertain overlap, verify original witnesses from both pages, and reject
+reconstruction fallback for this fixture.
+
+Before the seam fix, a matching ID joined ABCDEFGHIJ and HIJKLMNOP into a
+single paragraph containing two occurrences of the overlap. The fixed output
+retains the complete visible content on both pages with a paragraph boundary
+and explicit uncertainty.
+
+Set `COPYFREE_PUBLIC_PREVIEW=1` for the optional public-network run. The
+[Douban preview](https://read.douban.com/reader/ebook/154591703/toc/1/) was
+recorded by the installed toolbar popup in a separate profile. Downloaded TXT
+contained the visible quote as a line, and the EPUB contained it as a quote
+with no matching navigation entry. Download files were removed from the test
+output, and no reading text is retained in the repository. This is single-page
+public-preview verification. Authenticated flows and standalone EPUB reader
+rendering were not exercised.

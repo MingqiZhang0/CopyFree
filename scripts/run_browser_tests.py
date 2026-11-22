@@ -12,6 +12,7 @@ order = [
     'browser_clipping.py',
     'browser_typography.py',
     'browser_popup.py',
+    'browser_installed.py',
     'browser_long_session.py',
     'browser_deep_structure.py',
     'browser_reader_pagination.py',

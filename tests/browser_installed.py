@@ -1,0 +1,268 @@
+"""Installed MV3 acceptance via Chromium's extension toolbar action."""
+import json
+import os
+from time import monotonic
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from xml.etree import ElementTree as ET
+from zipfile import ZipFile
+
+from playwright.sync_api import sync_playwright
+
+from browser_support import artifacts
+
+ROOT = Path(__file__).resolve().parents[1]
+URL = 'https://copyfree-reader.test/read'
+X = {'x': 'http://www.w3.org/1999/xhtml'}
+PAGES = [
+    '<h1>Same title</h1><p data-paragraph-id="shared">The lamp lit </p>',
+    '<p data-paragraph-id="shared"><em>the room.</em></p><p data-paragraph-id="overlap">ABCDEFGHIJ</p>',
+    '<p data-paragraph-id="overlap">HIJKLMNOP</p><blockquote><p>Keep this quote.</p></blockquote>'
+    '<h1>Same title</h1><p><a href="#note">See note</a>.</p><p id="note">A note.</p>',
+]
+
+
+def launch(playwright, profile):
+    context = playwright.chromium.launch_persistent_context(
+        profile, channel='chromium', headless=True, accept_downloads=True,
+        args=['--enable-unsafe-extension-debugging', f'--disable-extensions-except={ROOT}',
+              f'--load-extension={ROOT}'])
+    context.route(URL, lambda route: route.fulfill(
+        content_type='text/html', body='<!doctype html><title>Reader acceptance</title>'
+        '<nav>EXCLUDED TOOLBAR</nav><main></main><button>Next page</button><script>'
+        f'const pages={json.dumps(PAGES)};let n=0;const main=document.querySelector("main");'
+        'const render=()=>{main.innerHTML=pages[n]+'
+        "'<div style=\"display:none\">EXCLUDED CACHED PAGE</div>'};render();"
+        'document.querySelector("button").onclick=()=>{n++;render()};</script>'))
+    session = context.browser.new_browser_cdp_session()
+    session.send('Browser.setDownloadBehavior', {
+        'behavior': 'allowAndName', 'downloadPath': str(artifacts), 'eventsEnabled': True})
+    installed = session.send('Extensions.getExtensions')['extensions']
+    extension = next(item for item in installed if item['name'] == 'CopyFree - Manual Pages')
+    assert extension['enabled'], extension
+    return context, session, extension['id']
+
+
+def wait_until(reader, callback):
+    deadline = monotonic() + 12
+    while monotonic() < deadline:
+        result = callback()
+        if result:
+            return result
+        reader.wait_for_timeout(40)
+    raise AssertionError('Timed out waiting for Chromium extension action')
+
+
+class ActionPopup:
+    def __init__(self, session, reader, target):
+        self.browser = session
+        self.reader = reader
+        self.id = target['targetId']
+        self.session = session.send('Target.attachToTarget', {'targetId': self.id})['sessionId']
+        self.pending = {}
+        self.sequence = 0
+        session.on('Target.receivedMessageFromTarget', self.receive)
+
+    def receive(self, event):
+        if event.get('sessionId') != self.session:
+            return
+        message = json.loads(event['message'])
+        if 'id' in message:
+            self.pending[message['id']] = message
+
+    def send(self, method, params=None):
+        self.sequence += 1
+        request = self.sequence
+        self.browser.send('Target.sendMessageToTarget', {'sessionId': self.session,
+            'message': json.dumps({'id': request, 'method': method, 'params': params or {}})})
+        response = wait_until(self.reader, lambda: self.pending.pop(request, None))
+        assert 'error' not in response, response
+        return response['result']
+
+    def evaluate(self, expression):
+        response = self.send('Runtime.evaluate', {'expression': expression, 'returnByValue': True})
+        assert 'exceptionDetails' not in response, response
+        return response['result'].get('value')
+
+    def click(self, selector):
+        response = self.send('Runtime.evaluate', {
+            'expression':f'document.querySelector({json.dumps(selector)}).click()', 'userGesture':True})
+        assert 'exceptionDetails' not in response, response
+
+    def count(self, expected):
+        wait_until(self.reader, lambda: self.evaluate(
+            "document.querySelector('#collector-count')?.textContent") == f'{expected} 页')
+
+    def close(self):
+        self.browser.remove_listener('Target.receivedMessageFromTarget', self.receive)
+        targets=self.browser.send('Target.getTargets', {'filter':[{'type':'page'}]})['targetInfos']
+        if any(target['targetId']==self.id for target in targets):
+            self.browser.send('Target.closeTarget', {'targetId': self.id})
+
+    def restore(self, path):
+        root = self.send('DOM.getDocument')['root']['nodeId']
+        field = self.send('DOM.querySelector', {'nodeId': root, 'selector': '#collector-import-file'})
+        self.send('DOM.setFileInputFiles', {'nodeId': field['nodeId'], 'files': [str(path)]})
+        wait_until(self.reader, lambda: '已恢复 3 页' in self.evaluate(
+            "document.querySelector('#message').textContent"))
+
+
+def open_popup(session, extension, reader):
+    reader.bring_to_front()
+    targets = session.send('Target.getTargets', {'filter': [{'type': 'tab'}]})['targetInfos']
+    tab = next(target for target in targets if target['url'] == reader.url and
+               target.get('embedderData', {}).get('tabActive'))
+    session.send('Extensions.triggerAction', {'id': extension, 'targetId': tab['targetId']})
+
+    def find_popup():
+        targets = session.send('Target.getTargets', {'filter': [{'type': 'page'}]})['targetInfos']
+        return next((target for target in targets
+                     if target['url'] == f'chrome-extension://{extension}/popup.html'), None)
+
+    popup = ActionPopup(session, reader, wait_until(reader, find_popup))
+    wait_until(reader, lambda: popup.evaluate("Boolean(document.querySelector('#record-page'))"))
+    return popup
+
+
+def download(popup, selector, filename):
+    events = {}
+    def track(event):
+        if event['state'] in ('completed', 'canceled'):
+            events[event['guid']] = event
+    popup.browser.on('Browser.downloadProgress', track)
+    try:
+        popup.click(selector)
+        event = wait_until(popup.reader, lambda: next(iter(events.values()), None))
+        assert event['state'] == 'completed', event
+        path = artifacts / filename
+        (artifacts / event['guid']).replace(path)
+        return path
+    finally:
+        popup.browser.remove_listener('Browser.downloadProgress', track)
+
+
+with TemporaryDirectory(prefix='copyfree-installed-') as profile, sync_playwright() as playwright:
+    context, session, extension = launch(playwright, profile)
+    print('Installed CopyFree on Chromium', context.browser.version, flush=True)
+    reader = context.pages[0]
+    reader.goto(URL)
+    popup = open_popup(session, extension, reader)
+    # The production manifest has no persistent host permissions.
+    assert popup.evaluate("chrome.runtime.getManifest().host_permissions === undefined")
+    popup.count(0)
+    wait_until(reader, lambda: popup.evaluate("!document.querySelector('#record-page').disabled"))
+    popup.click('#record-page')
+    popup.count(1)
+    popup.close()
+    context.close()
+
+    context, session, extension = launch(playwright, profile)
+    reader = context.pages[0]
+    reader.goto(URL)
+    for index in (2, 3):
+        reader.get_by_role('button', name='Next page').click()
+        popup = open_popup(session, extension, reader)
+        popup.count(index - 1)
+        popup.click('#record-page')
+        popup.count(index)
+        popup.close()
+    # The headless native popup can close on focus loss. Keep the same
+    # extension document in a background tab for downloads and the file picker.
+    target = session.send('Target.createTarget', {
+        'url': f'chrome-extension://{extension}/popup.html', 'background': True})
+    popup = ActionPopup(session, reader, target)
+    popup.count(3)
+    popup.send('Emulation.setFocusEmulationEnabled', {'enabled': True})
+    popup.click('#collector-copy')
+    wait_until(reader, lambda: '已复制' in popup.evaluate("document.querySelector('#message').textContent"))
+    context.grant_permissions(['clipboard-read'], origin='https://copyfree-reader.test')
+    reader.bring_to_front()
+    copied = reader.evaluate('navigator.clipboard.readText()')
+    txt_path = download(popup, '#collector-export', 'copyfree_installed.txt')
+    assert txt_path.read_text(encoding='utf-8-sig') == (
+        'Same title\nThe lamp lit the room.\nABCDEFGHIJ\nHIJKLMNOP\nKeep this quote.\n'
+        'Same title\nSee note.\nA note.')
+    assert copied.replace('\r\n', '\n') == txt_path.read_text(encoding='utf-8-sig'), repr(copied)
+    epub_path = download(popup, '#collector-epub', 'copyfree_installed.epub')
+    popup.click('#backup-panel summary')
+    json_path = download(popup, '#collector-backup', 'copyfree_installed.json')
+    data = json.loads(json_path.read_text(encoding='utf-8'))
+    pages = data['session']['pages']
+    assert len(pages) == 3 and all(page['originalEvidence']['nodes'] for page in pages)
+    assert [page['text'] for page in pages] == [
+        'Same title\n\nThe lamp lit ', 'the room.\n\nABCDEFGHIJ',
+        'HIJKLMNOP\n\nKeep this quote.\n\nSame title\n\nSee note.\n\nA note.'
+    ]
+    context.on('dialog', lambda dialog: dialog.accept())
+    popup.restore(json_path)
+    restored_path = download(popup, '#collector-backup', 'copyfree_installed_restored.json')
+    restored = json.loads(restored_path.read_text(encoding='utf-8'))['session']['pages']
+    assert [p['originalEvidence'] for p in restored] == [p['originalEvidence'] for p in pages]
+    popup.evaluate('CopyFreeOpenMaintenance()')
+    audit_path = download(popup, '#collector-audit-report', 'copyfree_installed_audit.json')
+    audit = json.loads(audit_path.read_text(encoding='utf-8'))
+    assert [seam['source'] for seam in audit['seams']] == [
+        'matching-paragraph-id', 'matching-id-overlapping-text']
+    assert audit['seams'][1]['uncertain']
+    assert audit['reconstruction'] == []
+    assert [entry['page'] for entry in audit['outputWitnesses'][1]] == [1, 2]
+    with ZipFile(epub_path) as book:
+        assert book.testzip() is None
+        package = ET.fromstring(book.read('OEBPS/package.opf'))
+        opf = {'o': 'http://www.idpf.org/2007/opf'}
+        manifest = {item.get('id'): item.get('href') for item in package.findall('o:manifest/o:item', opf)}
+        assert [manifest[item.get('idref')] for item in package.findall('o:spine/o:itemref', opf)] == [
+            'cover.xhtml', 'chapter-001.xhtml', 'chapter-002.xhtml']
+        nav = ET.fromstring(book.read('OEBPS/nav.xhtml'))
+        targets = [link.get('href') for link in nav.findall('.//x:a', X) if link.text == 'Same title']
+        assert len(targets) == 2 and len(set(targets)) == 2, targets
+        chapters = [ET.fromstring(book.read(f'OEBPS/chapter-{i:03}.xhtml')) for i in (1, 2)]
+        blocks = [[(''.join(node.itertext())) for node in doc.findall('.//x:p', X)] for doc in chapters]
+        assert blocks == [['The lamp lit the room.', 'ABCDEFGHIJ', 'HIJKLMNOP', 'Keep this quote.'],
+                          ['See note.', 'A note.']], blocks
+        assert chapters[0].find('.//x:em', X).text == 'the room.'
+        assert chapters[0].find('.//x:blockquote/x:p', X).text == 'Keep this quote.'
+        link = next(el for el in chapters[1].findall('.//x:a', X) if el.text == 'See note')
+        target = link.get('href').split('#', 1)[1]
+        assert any(el.get('id') == target for el in chapters[1].iter())
+    # Restricted page must fail before recording and preserve three pages.
+    reader.goto('chrome://version/')
+    popup = ActionPopup(session, reader, session.send('Target.createTarget', {
+        'url': f'chrome-extension://{extension}/popup.html', 'background': True}))
+    wait_until(reader, lambda: popup.evaluate("document.querySelector('#message')?.textContent"))
+    assert popup.evaluate("document.querySelector('#record-page').disabled")
+    context.close()
+print('PASS: installed toolbar action, real injection, persistent pages, TXT, EPUB and JSON restore')
+
+
+if os.environ.get('COPYFREE_PUBLIC_PREVIEW') == '1':
+    with TemporaryDirectory(prefix='copyfree-public-') as profile, sync_playwright() as playwright:
+        context, session, extension = launch(playwright, profile)
+        reader = context.pages[0]
+        reader.goto('https://read.douban.com/reader/ebook/154591703/toc/1/', wait_until='domcontentloaded')
+        quote = reader.locator('.curr-page p.quote').first
+        quote.wait_for(timeout=15000)
+        expected = quote.inner_text().strip()
+        popup = open_popup(session, extension, reader)
+        popup.count(0)
+        wait_until(reader, lambda: popup.evaluate("!document.querySelector('#record-page').disabled"))
+        popup.click('#record-page')
+        popup.count(1)
+        popup.close()
+        popup = ActionPopup(session, reader, session.send('Target.createTarget', {
+            'url': f'chrome-extension://{extension}/popup.html', 'background': True}))
+        popup.count(1)
+        txt = download(popup, '#collector-export', 'public-preview.txt')
+        assert expected in txt.read_text(encoding='utf-8-sig').splitlines()
+        epub = download(popup, '#collector-epub', 'public-preview.epub')
+        with ZipFile(epub) as book:
+            nav = ET.fromstring(book.read('OEBPS/nav.xhtml'))
+            assert all(''.join(link.itertext()) != expected for link in nav.findall('.//x:a', X))
+            chapters = [ET.fromstring(book.read(name)) for name in book.namelist()
+                        if name.startswith('OEBPS/chapter-') and name.endswith('.xhtml')]
+            assert any(''.join(block.itertext()) == expected for chapter in chapters
+                       for block in chapter.findall('.//x:blockquote/x:p', X))
+        txt.unlink()
+        epub.unlink()
+        context.close()
+    print('PASS: public preview recorded through installed toolbar and exported TXT/EPUB')

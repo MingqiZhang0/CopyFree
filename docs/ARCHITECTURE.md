@@ -196,3 +196,19 @@ analyzer can run with all saved semantic blocks removed. Images, generated
 content and nested document blocks still require their existing derived path.
 IndexedDB now protects evidence properties themselves and uses a separate
 revision snapshot of committed page references when checking normal updates.
+
+## P2-A installed-browser contract
+
+Development browser tests use Playwright's full bundled Chromium and an
+isolated persistent profile. Chromium's extension toolbar action opens the
+original MV3 popup and grants activeTab to the selected fixture tab. The tests
+invoke original popup controls with a DevTools user gesture. File operations
+use the same extension document in a background tab to avoid browser-chrome
+focus closing the action popup. These operations use the browser's actual
+scripting, extension-origin IndexedDB, clipboard and download implementation.
+
+A matching paragraph identifier can coexist with overlapping viewport text.
+When the first portion of the upcoming text matches a suffix of the previous
+portion, an automatic join is deferred and audited. Both observations and
+their full output text remain present as separate paragraphs. A user-confirmed
+seam override keeps precedence.
