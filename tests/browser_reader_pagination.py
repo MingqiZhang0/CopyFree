@@ -74,6 +74,16 @@ with sync_playwright() as pw:
  overflow=p.evaluate("captureStructuredPage('screen-strict')")
  assert 'Visible overflow descendant' in overflow['text'],overflow['text']
  assert any(n.get('value')=='Visible overflow descendant' for n in overflow['originalEvidence']['nodes'])
+ counter_url='https://read.douban.com/reader/ebook/42/'
+ p.route(counter_url, lambda route: route.fulfill(content_type='text/html; charset=utf-8', body="""<!doctype html>
+ <div class="page curr-page"><h1>章节</h1><p>1902年</p>
+ <div class="annotation-counter-layer"><a class="annotation-counter">1</a></div>
+ <p>111</p><div class="annotation-counter-layer"><a class="annotation-counter">1</a><a class="annotation-counter">1</a><a class="annotation-counter">1</a></div>
+ <p>正文<a href="#note" role="doc-noteref">1</a></p><p id="note" role="doc-footnote">书中脚注</p>
+ </div>"""))
+ p.goto(counter_url)
+ p.add_script_tag(path=str(root/'capture-structure.js'))
+ counters=p.evaluate("captureStructuredPage('screen-strict')")
  b.close()
 output=artifacts/'copyfree_preview_quote.epub'
 subprocess.run(['node','-e',r"""
@@ -111,3 +121,30 @@ with ZipFile(output) as archive:
  assert doc.find('.//x:blockquote//x:em',ns) is not None
  assert all('A short quotation' not in ''.join(e.itertext()) for e in nav.findall('.//x:a',ns))
 print('PASS: current page boundary, page IDs, clipped text, loose text, display:contents and explicit closed-shadow uncertainty, public-preview quote and EPUB navigation')
+
+counter_book=artifacts/'copyfree_annotation_counters.epub'
+subprocess.run(['node','-e',r"""
+const fs=require('node:fs'), assert=require('node:assert/strict');
+const B=require('./session-backup'), R=require('./rebuild'), S=require('./stitch'), E=require('./epub');
+const page={...JSON.parse(fs.readFileSync(0,'utf8')),sourceUrl:'https://read.douban.com/reader/ebook/42/'};
+const session=B.importJSON(B.exportJSON({version:4,pages:[page]},'fixture')).session;
+const original=JSON.stringify(session.pages[0].originalEvidence);
+assert.deepEqual(session.pages[0].blocks.filter(b=>b.source.attrs.class==='annotation-counter-layer')
+  .map(b=>b.text),['1','111']);
+R.prepare(session.pages,async saved=>saved.styles).then(prepared=>{
+  const result=S.merge(prepared.pages);
+  assert.equal(result.text,'章节\n1902年\n111\n正文1\n书中脚注');
+  assert.deepEqual(result.auditEvents.filter(e=>e.detail==='douban-annotation-counter')
+    .map(e=>e.counterCount),[1,3]);
+  assert.equal(JSON.stringify(session.pages[0].originalEvidence),original);
+  fs.writeFileSync(process.argv[1],E.build(result.blocks,{title:'Annotation counter fixture'}).bytes);
+}).catch(error=>{console.error(error);process.exitCode=1;});
+""",str(counter_book)],input=json.dumps(counters),encoding='utf-8',cwd=root,check=True)
+with ZipFile(counter_book) as archive:
+ doc=ElementTree.fromstring(archive.read('OEBPS/chapter-001.xhtml'))
+ assert [''.join(p.itertext()) for p in doc.findall('.//x:p',ns)]==['1902年','111','正文1','书中脚注']
+ ref=doc.find('.//x:a[@href]',ns)
+ note=doc.find('.//x:aside',ns)
+ assert ref.get('href')=='#'+note.get('id')
+ assert ref.get('{http://www.idpf.org/2007/ops}type')=='noteref'
+print('PASS: live Chromium annotation DOM through backup, rebuild, TXT and EPUB with formal footnote')

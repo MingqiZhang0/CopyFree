@@ -59,6 +59,28 @@
   const sameName=readerPages.map((page,i)=>douban(i+1,[{kind:'heading',text:'相同标题'},text('正文')]));
   assert.equal(merge(sameName).blocks.filter(block=>block.kind==='heading').length,2);
   assert.ok(merge(sameName).auditEvents.some(e=>e.detail==='unverified-running-heading'));
+
+  const counter=(...items)=>({...text(items.map(item=>item.children[0].text).join('')),
+    source:{tag:'div',attrs:{class:'annotation-counter-layer'},ancestors:[current],path:'synthetic-counter'},
+    contentTree:element('div',{class:'annotation-counter-layer'},items)});
+  const badge=()=>element('a',{class:'annotation-counter',style:'font-size:12px'},[literal('1')]);
+  const footnote=element('a',{class:'annotation-counter',href:'#note','epub:type':'noteref'},[literal('1')]);
+  const mixed=counter(badge());
+  mixed.contentTree.children.push(literal('正文'));
+  mixed.text+='正文';
+  const protectedCounter=counter(badge());
+  protectedCounter.originalKind='paragraph';
+  protectedCounter.classification={method:'manual'};
+  const annotationPages=[douban(1,[text('1902年'),counter(badge()),text('1'),counter(badge(),badge(),badge()),
+    text('111'),counter(footnote),mixed,protectedCounter]),
+    {sourceUrl:'https://reader.example/',blocks:[counter(badge())]}];
+  const untouched=JSON.stringify(annotationPages);
+  const annotationOutput=merge(annotationPages);
+  assert.equal(annotationOutput.text,'1902年\n1\n111\n1\n1正文\n1\n1');
+  assert.deepEqual(annotationOutput.auditEvents.filter(e=>e.detail==='douban-annotation-counter')
+    .map(e=>[e.page,e.block,e.counterCount]),[[1,2,1],[1,4,3]]);
+  assert.ok(annotationOutput.auditEvents.some(e=>e.block===7&&e.detail==='possible-annotation-counter'));
+  assert.equal(JSON.stringify(annotationPages),untouched);
 }
 const assert=require('node:assert/strict');
 const {merge,blocksOf,decideSeam}=require('../stitch.js');

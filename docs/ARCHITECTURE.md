@@ -33,7 +33,12 @@ and converts full-paragraph layout wrappers to ordinary phrasing content.
 For the observed Douban reader layout, a same-book header link inside
 `.page.curr-page > .hd`, sequential footer numbers, and standalone SVGs
 inside the known annotation overlay provide distinct output evidence.
-Linked annotation counters remain in the reading output. A `dfn[splited]`
+The observed standalone `.annotation-counter-layer` directly under
+`.page.curr-page` is filtered in the reading output only when every visible
+badge is a numeric `a.annotation-counter` with layout attributes only.
+The audit records the original block and badge count. Mixed or uncertain
+layers, footnote references, and manual classifications stay in the output.
+A `dfn[splited]`
 wrapper must contain the reader's source-marked offset and length fragments.
 
 ## File map

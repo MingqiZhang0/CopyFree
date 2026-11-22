@@ -12,6 +12,11 @@ The same regressions cover synthetic Douban reader chrome and source-marked
 They keep a genuine heading, anchored and accessible spans, linked annotations
 and a same-name heading with insufficient pagination evidence.
 
+`browser_reader_pagination.py` also exercises the observed single- and
+triple-count annotation control through Chromium capture, v4 backup and
+restore, offline rebuild, stitching, TXT and EPUB. It keeps a literal
+numeric paragraph and checks the distinct formal footnote reference and target.
+
 ## Environment used for this handoff
 
 - Date: 2026-11-21
