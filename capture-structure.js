@@ -7,7 +7,8 @@
 'use strict';
 function captureStructuredPage(mode) {
   const MAX_NODES = 3500, MAX_TEXT = 160000, MAX_CSS_CATALOG = 360,
-    MAX_CAPTURE_BYTES = 2800000, MAX_IMAGES = 6, MAX_IMAGE_BYTES = 1200000;
+    MAX_CAPTURE_BYTES = 2800000, MAX_IMAGES = 6, MAX_IMAGE_BYTES = 1200000,
+    MAX_ORIGINAL_RECTS = 65536; // Page-wide bound on rectangle allocations before serialization.
   const reader = /(^|\.)(read|reader)\.douban\.com$/i.test(location.hostname);
   let activePage = null;
   const W = document.documentElement.clientWidth || innerWidth;
@@ -632,7 +633,7 @@ function captureStructuredPage(mode) {
   // The isolated-world map only correlates the same live node. Navigation,
   // replacement, and browser restart create new identities.
   const liveNodes=globalThis.__copyFreeLiveTextNodes ||= new WeakMap();
-  let originalChars=0;
+  let originalChars=0, originalRects=0;
   function observe(node,parent,index,depth) {
     if(exceeded)return;
     if(depth>90||originalEvidence.nodes.length>=MAX_NODES){
@@ -692,8 +693,9 @@ function captureStructuredPage(mode) {
         .map(([name,style])=>[name,style.content,registerResolvedCSS(style,pathFor(node)+'::'+name)]);
       bounds=node.getClientRects();
     }
-    if(bounds.length>256){
-      exceeded=true;warn('original-geometry-limit',pathFor(node),'Original client rectangles exceed budget','error');return;
+    originalRects+=bounds.length;
+    if(originalRects>MAX_ORIGINAL_RECTS){
+      exceeded=true;warn('original-geometry-limit',pathFor(node),'Original client rectangles exceed page budget','error');return;
     }
     row.rects=Array.from(bounds,r=>[r.left,r.top,r.width,r.height]);
     if(node.assignedSlot)row.lightParent=pathFor(node.parentNode);
@@ -796,7 +798,7 @@ function captureStructuredPage(mode) {
     scannedCharacters:scanned,coverageChecked:Boolean(root),originalObservationAborted,
     limits:{elements:MAX_NODES,originalRows:MAX_NODES,characters:MAX_TEXT,
       cssStyles:MAX_CSS_CATALOG,serializedCharacters:MAX_CAPTURE_BYTES,
-      attributesPerElement:100,attributeCharacters:4096,originalRectsPerNode:256,depth:90,auditEvents:150}};
+      attributesPerElement:100,attributeCharacters:4096,originalRectsPerPage:MAX_ORIGINAL_RECTS,depth:90,auditEvents:150}};
   try{range.detach?.();}catch(_){}
   return result;
 }

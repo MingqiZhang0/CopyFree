@@ -222,7 +222,8 @@
       }else {
         keys=[...common,'rects','lightParent'];
         if(node.lightParent!==undefined&&!string(node.lightParent,5000))invalid();
-        if(!Array.isArray(node.rects)||node.rects.length>256||node.rects.some(rect=>
+        // A node may consume the collector's entire page-wide rectangle budget.
+        if(!Array.isArray(node.rects)||node.rects.length>65536||node.rects.some(rect=>
           !Array.isArray(rect)||rect.length!==4||!rect.every(Number.isFinite)))invalid();
         if(node.type===3){
           keys.push('value','visibility','liveNode');

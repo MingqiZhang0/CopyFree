@@ -108,6 +108,28 @@ with TemporaryDirectory(prefix='copyfree-rejection-') as tmp, sync_playwright() 
         popup.count(2)
         final = ui.download(popup, '#collector-backup', 'rejection_final.json')
         assert json.loads(final.read_text(encoding='utf-8'))['session']['pages'][0] == saved
+        observed = reader.locator('main p').first.evaluate("""p => {
+          Object.assign(p.style, {width:'1em', textIndent:'0', overflowWrap:'anywhere'});
+          p.textContent='字'.repeat(300);
+          const range=document.createRange();
+          range.selectNodeContents(p.firstChild);
+          return Array.from(range.getClientRects(), r=>[r.left,r.top,r.width,r.height]);
+        }""")
+        assert len(observed) == 300
+        popup.click('#record-page')
+        ui.wait_until(reader, lambda: '已记录第 3 页' in popup.evaluate(message) or 'CF-' in popup.evaluate(message))
+        assert '已记录第 3 页' in popup.evaluate(message), popup.evaluate(message)
+        fragmented = ui.download(popup, '#collector-backup', 'rejection_fragmented.json')
+        pages = json.loads(fragmented.read_text(encoding='utf-8'))['session']['pages']
+        row = next(row for row in pages[-1]['originalEvidence']['nodes'] if row.get('value') == '字'*300)
+        assert row['rects'] == observed
+        assert 0 < pages[-1]['text'].count('字') < 300
+        assert pages[0] == saved
+        context.on('dialog', lambda dialog: dialog.accept())
+        popup.restore(fragmented)
+        restored = ui.download(popup, '#collector-backup', 'rejection_fragmented_restored.json')
+        assert json.loads(restored.read_text(encoding='utf-8'))['session']['pages'] == pages
+        print('PASS: 300 exact Range rectangles saved, backed up and restored without adding offscreen glyphs to output')
         print('PASS:',context.browser.version,'offscreen CSS excluded, real limit rejected, long Chinese TXT/EPUB exact, prior session intact')
     finally:
         context.close()

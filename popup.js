@@ -394,7 +394,7 @@ if(diagnosticButton) {
    const counts=result.audit?.counts;
    const safeLimits={};
    for(const name of ['elements','originalRows','characters','cssStyles','serializedCharacters',
-     'attributesPerElement','attributeCharacters','originalRectsPerNode','depth','auditEvents']){
+     'attributesPerElement','attributeCharacters','originalRectsPerPage','depth','auditEvents']){
      const value=summary?.limits?.[name];
      if(Number.isSafeInteger(value)&&value>=0)safeLimits[name]=value;
    }
