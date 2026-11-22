@@ -249,12 +249,28 @@
     const start=attrs?.start;
     return /^[+-]?\d{1,7}$/.test(start||'')?' start="'+Number(start)+'"':'';
   }
+  function neutralSpan(node,parent,baseline) {
+    return node.tag==='span'&&!Object.keys(node.attrs||{}).length&&!epubStyle(node,parent,baseline)&&
+      (!node.visual?.direction||node.visual.direction===parent?.visual?.direction);
+  }
+  function paragraphWrapper(node,parent,baseline) {
+    const children=node.children||[];
+    // A whole paragraph of individually wrapped glyphs is a layout pattern,
+    // unlike an inline definition or an explicitly attributed definition.
+    return node.tag==='dfn'&&parent?.tag==='p'&&parent.children.length===1&&
+      !Object.keys(node.attrs||{}).length&&children.length>=16&&
+      children.every(child=>neutralSpan(child,node,baseline)&&child.children?.length===1&&
+        child.children[0].type==='text'&&Array.from(child.children[0].text).length===1);
+  }
   function renderTreeNode(node,context,parent=null) {
     if(!node)return '';
     if(node.type==='text')return fragment(node.text);
     if(node.type==='generated')return '<span class="css-generated">'+fragment(node.text)+'</span>';
     if(node.type!=='element')return '';
-    const t=node.tag,attrs=node.attrs||{},style=epubStyle(node,parent,context.baseline);
+    const t=node.tag,attrs=node.attrs||{};
+    const wrapper=paragraphWrapper(node,parent,context.baseline);
+    const style=epubStyle(wrapper?{...node,visual:{...node.visual,fontStyle:parent.visual?.fontStyle}}:node,
+      parent,context.baseline);
     if(['img','canvas','svg'].includes(t)) {
       const alt=node.media?.alt||'[图像]';
       const image=registerImage(node,context.resources);
@@ -266,7 +282,7 @@
     if(t==='br')return '<br/>';
     if(t==='hr')return '<hr/>';
     if(t==='wbr')return '<wbr/>';
-    const safeTag=semanticTags.has(t)?t:'span';
+    const safeTag=!wrapper&&semanticTags.has(t)?t:'span';
     let a=anchorAttr(node,context);
     if(safeTag==='a') {
       const href=resolveLink(attrs.href,context);
@@ -281,9 +297,14 @@
     }
     if(safeTag==='th'&&['row','col','rowgroup','colgroup'].includes(attrs.scope))a+=' scope="'+attrs.scope+'"';
     if(safeTag==='ol')a+=listStart(attrs);
-    if(safeTag==='bdo'&&['ltr','rtl'].includes(attrs.dir))a+=' dir="'+attrs.dir+'"';
-    if(typeof attrs.lang==='string'&&/^[a-zA-Z0-9-]{2,35}$/.test(attrs.lang))a+=' lang="'+attrs.lang+'"';
+    const direction=attrs.dir||(node.visual?.direction!==parent?.visual?.direction?node.visual?.direction:null);
+    if(['ltr','rtl'].includes(direction)||(safeTag!=='bdo'&&direction==='auto'))a+=' dir="'+direction+'"';
+    const language=attrs.lang||attrs['xml:lang'];
+    if(typeof language==='string'&&/^[a-zA-Z0-9-]{2,35}$/.test(language))
+      a+=' lang="'+language+'" xml:lang="'+language+'"';
+    if(safeTag==='dfn'&&attrs.title)a+=' title="'+escapeXml(attrs.title)+'"';
     const children=(node.children||[]).map(child=>renderTreeNode(child,context,node)).join('');
+    if(!a&&!style&&(wrapper||neutralSpan(node,parent,context.baseline)))return children;
     // tbody/thead/tr/caption are retained within real XHTML tables.
     return '<'+safeTag+a+style+'>'+children+'</'+safeTag+'>';
   }

@@ -34,7 +34,8 @@
         const source=block.source && typeof block.source==='object' ? {...block.source} : null;
         const level=Number.isInteger(block.level) && block.level >= 1 && block.level <= 6 ? block.level : 1;
         return {
-          kind,text, ...(kind==='heading'?{level}:{}),
+          kind,text, ...(block.kind==='omit-output'&&block.originalKind&&block.classification?.method==='manual'?
+            {omitOutput:true}:{}), ...(kind==='heading'?{level}:{}),
           ...(kind==='list-item'?{listType:block.listType==='ol'?'ol':'ul',
             listGroup:typeof block.listGroup==='string'?block.listGroup:''}:{}),
           ...(source?{source}:{}),
@@ -164,14 +165,75 @@
     }
     return {mode:'paragraph',source:'unknown-markup',uncertain:true,evidence:'no-boundary-evidence'};
   }
+  function physicalRole(block) {
+    const attrs=block.source?.attrs||{};
+    const token=(value,name)=>String(value||'').split(/\s+/).includes(name);
+    if(token(attrs.role,'doc-pagebreak')||token(attrs['epub:type'],'pagebreak'))return 'print-page-number';
+    for(const source of [block.source,...(block.source?.ancestors||[])]){
+      if(token(source?.attrs?.class,'running-header'))return 'running-header';
+      if(token(source?.attrs?.class,'running-footer'))return 'running-footer';
+    }
+    return null;
+  }
+  function addressable(node) {
+    return node?.type==='element'&&(node.tag==='a'||node.attrs?.id||node.attrs?.href||
+      ['doc-noteref','doc-footnote'].includes(node.attrs?.role)||
+      ['noteref','footnote'].includes(node.attrs?.['epub:type'])||node.children?.some(addressable));
+  }
+  function excludedDecoration(block) {
+    const tree=block.contentTree;
+    const media=tree?.tag==='figure'&&tree.children?.length===1?tree.children[0]:tree;
+    return block.kind==='figure'&&block.text==='[图像]'&&['img','canvas','svg'].includes(media?.tag)&&
+      !media.media?.alt&&!media.media?.encoded&&media.attrs?.['aria-hidden']==='true'&&
+      (media.attrs.role==='presentation'||media.attrs.role==='none');
+  }
   function merge(rawPages) {
     const result=[],seams=[];
     const pages=Array.isArray(rawPages)?rawPages:[];
-    let pagesUsed=0,previousPage=null;
+    const blocks=pages.map(blocksOf), exclusions=[],reviews=[];
+    const edge=(items,role)=>role==='running-footer'?items?.at(-1):items?.[0];
+    function repeatedAtEdge(block,index,role,matchRole) {
+      const page=pages[index];
+      const fingerprint=page.pageEvidence?.fingerprint;
+      if(!page.sourceUrl||!fingerprint||block.text.trim().length>80||
+         edge(blocks[index],role)!==block)return false;
+      return [index-1,index+1].some(neighbor=>{
+        const other=pages[neighbor],match=edge(blocks[neighbor],role);
+        return other?.sourceUrl===page.sourceUrl&&other.pageEvidence?.fingerprint&&
+          other.pageEvidence.fingerprint!==fingerprint&&match?.text===block.text&&
+          match.source?.chapterId===block.source?.chapterId&&matchRole(match);
+      });
+    }
+    let pagesUsed=0,previousPage=null,previousIndex=-1,previousTailExcluded=false;
     for(let i=0;i<pages.length;i++) {
       const page=pages[i];
-      const next=blocksOf(page);
+      const next=blocks[i].filter((block,index)=>{
+        const role=physicalRole(block), atEdge=index===0||index===blocks[i].length-1;
+        const number=/^[0-9０-９]{1,8}$/.test(block.text.trim());
+        const hasLinks=addressable(block.contentTree)||block.source?.attrs?.id||block.source?.attrs?.href||
+          block.source?.ancestors?.some(ancestor=>ancestor.tag==='a');
+        let reason=block.omitOutput?'manual-output-exclusion':null;
+        if(!reason&&!block.originalKind&&!hasLinks){
+          if(role==='print-page-number'&&number&&atEdge)reason=role;
+          else if(role?.startsWith('running-')&&
+            repeatedAtEdge(block,i,role,match=>physicalRole(match)===role))reason=role;
+          else if(excludedDecoration(block))reason='explicitly-decorative-media';
+        }
+        const location={page:i+1,block:index+1,path:block.source?.path||'',witness:block.witness||[]};
+        if(reason)exclusions.push({...location,code:'reading-output-excluded',detail:reason});
+        else if(!hasLinks){
+          const repeatedHeading=block.kind==='heading'&&atEdge&&
+            ['running-header','running-footer'].some(position=>
+              repeatedAtEdge(block,i,position,match=>match.kind==='heading'));
+          const review=role||(number&&atEdge?'unverified-edge-number':
+            repeatedHeading?'unverified-running-heading':
+            block.kind==='figure'&&block.text==='[图像]'?'unresolved-media-purpose':null);
+          if(review)reviews.push({...location,code:'reading-output-review',detail:review});
+        }
+        return !reason;
+      });
       if(!next.length) continue;
+      const tailExcluded=next.at(-1)!==blocks[i].at(-1);
       pagesUsed++;
       const hasLiveEvidence=page.originalEvidence?.nodes?.some(row=>row.liveNode)===true;
       for(const block of next) {
@@ -184,9 +246,14 @@
           ...(block.witness?{witness:block.witness}:{}),
           typography:block.typography||null,classification:block.classification||null}];
       }
-      if(result.length) {
+      if(result.length&&previousIndex===i-1) {
         const old=result[result.length-1], first=next[0];
-        const decision=decideSeam(old,first,page,previousPage);
+        let decision=decideSeam(old,first,page,previousPage);
+        if((previousTailExcluded||first!==blocks[i][0])&&decision.source!=='manual'&&
+           decision.evidence!=='same-observed-node-and-utf16-ranges'&&
+           old.kind==='paragraph'&&first.kind==='paragraph')
+          decision={mode:'paragraph',source:'unverified-after-pagination-cleanup',uncertain:true,
+            evidence:'no-proven-contiguous-source-range'};
         seams.push({page:i+1,...decision,
           previous:old.text.slice(-35),next:first.text.slice(0,35),
           previousParagraphId:old.source?.paragraphId||null,
@@ -225,9 +292,12 @@
       }
       result.push(...next);
       previousPage=page;
+      previousIndex=i;
+      previousTailExcluded=tailExcluded;
     }
     return {text:result.map(block=>block.text).join('\n'),blocks:result,pages:pagesUsed,seams,
-      auditEvents:pages.flatMap((p,i)=>(p.audit?.events||[]).map(e=>({page:i+1,...e}))),
+      auditEvents:[...pages.flatMap((p,i)=>(p.audit?.events||[]).map(e=>({page:i+1,...e}))),
+        ...exclusions,...reviews],
       uncertainSeams:seams.filter(seam=>seam.uncertain)};
   }
   function exactDuplicate() {return 0;}

@@ -159,7 +159,9 @@ const CopyFreeRebuild = (() => {
       }
       rebuilt.push({...page,blocks:result.blocks.map((block,index)=>{
         const saved=page.blocks[index];
-        return saved.originalKind?{...block,kind:saved.kind,level:saved.level,classification:saved.classification}:block;
+        const rebuiltBlock={...block,source:saved.source||block.source};
+        return saved.originalKind?{...rebuiltBlock,kind:saved.kind,level:saved.level,
+          originalKind:saved.originalKind,classification:saved.classification}:rebuiltBlock;
       })});
     }
     return {pages:rebuilt,decisions};

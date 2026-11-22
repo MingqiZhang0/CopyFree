@@ -6,12 +6,14 @@ import os
 import tarfile
 import subprocess
 from pathlib import Path
+from html import escape
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 from playwright.sync_api import expect, sync_playwright
 from browser_support import artifacts, launch_chromium
 
 ROOT = Path(__file__).resolve().parents[1]
+GLYPHS = '这是一段用逐字包装复现阅读器结构的合成正文，原样保留文字。'
 with sync_playwright() as pw:
     browser = launch_chromium(pw)
     page = browser.new_page()
@@ -22,7 +24,10 @@ with sync_playwright() as pw:
       <tbody><tr><td rowspan="2"><p>甲</p><p>乙</p></td><td><a href="#last">链接</a></td></tr>
       <tr><td>丙<br>丁</td></tr></tbody><tfoot><tr><td colspan="2">合计</td></tr></tfoot></table>
       <blockquote><p>引用一</p><p id="last">引用二</p></blockquote>
-      </main>""")
+      </main>""".replace('</main>', '<p><dfn>' +
+        ''.join(f'<span>{escape(char)}</span>' for char in GLYPHS) +
+        '</dfn></p><p>术语：<dfn title="重排">重排</dfn></p>' +
+        '<p class="page-number" role="doc-pagebreak">7</p></main>'))
     page.add_script_tag(path=str(ROOT / 'capture-structure.js'))
     page.locator('.literal').evaluate("(el)=>el.setAttribute('data-fixture','x'.repeat(4095))")
     result = page.evaluate("captureStructuredPage('screen-strict')")
@@ -43,10 +48,19 @@ const result = R.analyze(page.originalEvidence,page.styles);
 assert.ok(result.blocks, result.reason);
 assert.ok(result.blocks.some(b=>b.witness.some(w=>w.basis==='computed-literal')));
 assert.deepEqual(result.blocks.map(b=>b.text),page.blocks.map(b=>b.text));
-R.prepare([page],async p=>p.styles).then(prepared=>{
+R.prepare([page],async p=>p.styles).then(async prepared=>{
   assert.deepEqual(prepared.decisions,[]);
   assert.deepEqual(prepared.pages[0].blocks.map(b=>b.text),page.blocks.map(b=>b.text));
   const output=E.build(S.merge(prepared.pages).blocks,{title:'复杂结构'});
+  assert.ok(page.originalEvidence.nodes.some(row=>row.value==='7'));
+  assert.ok(S.merge(prepared.pages).auditEvents.some(event=>event.detail==='print-page-number'));
+  const revised={...page,blocks:page.blocks.map((block,index)=>index!==0?block:{
+    ...block,originalKind:block.kind,originalLevel:block.level,kind:'omit-output',
+    classification:{method:'manual'}})};
+  const restored=B.importJSON(B.exportJSON({version:4,pages:[revised]},'fixture')).session.pages[0];
+  const manual=await R.prepare([restored],async p=>p.styles);
+  assert.ok(!S.merge(manual.pages).text.startsWith('章节'));
+  assert.equal(JSON.stringify(restored.originalEvidence),evidence);
   assert.equal(JSON.stringify(page.originalEvidence),evidence);
   fs.writeFileSync(process.argv[1],output.bytes);
 }).catch(error=>{console.error(error);process.exitCode=1;});
@@ -63,6 +77,11 @@ with ZipFile(output) as archive:
     assert doc.find('.//x:td/x:br', ns) is not None
     assert doc.find('.//x:tfoot/x:tr/x:td', ns).text == '合计'
     assert len(doc.findall('.//x:blockquote/x:p', ns)) == 2
+    paragraphs = doc.findall('.//x:p', ns)
+    exact = next(p for p in paragraphs if ''.join(p.itertext()) == GLYPHS)
+    assert len(exact) == 0
+    assert doc.find('.//x:dfn', ns).get('title') == '重排'
+    assert not any(p.text == '7' for p in paragraphs)
 print('PASS: offline nested lists, row/column spans, caption, header/footer and quote paragraphs')
 
 
@@ -108,6 +127,8 @@ if reader_bundles:
         frame = display(output, '章节')
         expect(frame.locator('ol[start="7"] ul li')).to_have_text('第二层')
         expect(frame.locator('blockquote p').last).to_have_text('引用二')
+        expect(frame.get_by_text(GLYPHS, exact=True)).to_be_visible()
+        expect(frame.locator('dfn')).to_have_text('重排')
         assert frame.locator('table').evaluate('(el)=>el.getBoundingClientRect().width<=el.ownerDocument.documentElement.clientWidth')
         frame = display(artifacts / 'copyfree_v110_deep_structure.epub', '章节标题')
         expect(frame.locator('ruby rt')).to_have_text('かん')

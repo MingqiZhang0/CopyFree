@@ -350,7 +350,7 @@ document.getElementById('collector-block-apply').addEventListener('click',()=>{
  const pageIndex=selectedBlockPage()-1,blockIndex=selectedBlockIndex()-1;
  const target=session.pages?.[pageIndex]?.blocks?.[blockIndex];
  if(!target)throw new Error('没有选择有效的文本块');
- if(chosen!=='auto'&&!['paragraph','quote','pre'].includes(chosen)&&
+ if(chosen!=='auto'&&!['paragraph','quote','pre','omit-output'].includes(chosen)&&
    !/^heading-[1-6]$/.test(chosen))throw new Error('无效的结构类型');
  const pages=[...session.pages],blocks=[...pages[pageIndex].blocks];
  const result={...target};
@@ -442,6 +442,8 @@ if(auditButton)auditButton.addEventListener('click',()=>handle(async()=>{
       pageEvidence:p.pageEvidence,counts:p.audit?.counts||{},events:p.audit?.events||[],
       captureWarnings:p.reviewWarnings||[]})),
     seams:result.seams,reconstruction:result.rebuildDecisions,
+    outputDecisions:result.auditEvents.filter(event=>event.code==='reading-output-excluded'||
+      event.code==='reading-output-review'),
     outputWitnesses:result.blocks.map(block=>block.provenance.map(({page,witness})=>({page,witness}))),
     export:{chapters:publication.chapters,embeddedImages:publication.images,
       warnings:publication.warnings},unverified:['Logged-in real reading site','EPUBCheck official conformance']};

@@ -118,7 +118,7 @@ function captureStructuredPage(mode) {
     if(banned.has(tag(el)))return true;
     if(el.getAttribute('role')==='navigation'||el.getAttribute('role')==='button')return true;
     const className=String(el.getAttribute('class')||'');
-    return /(?:^|[\s_-])(?:toolbar|sidebar|pagination|page-number|reader-controls|reading-tools|captcha|verify)(?:$|[\s_-])/i.test(className);
+    return /(?:^|[\s_-])(?:toolbar|sidebar|pagination|reader-controls|reading-tools|captcha|verify)(?:$|[\s_-])/i.test(className);
   }
   const composedIndices=new WeakMap();
   function indexChildren(children) {

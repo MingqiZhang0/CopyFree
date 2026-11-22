@@ -1,4 +1,38 @@
 'use strict';
+
+{
+  const assert=require('node:assert/strict');
+  const {merge}=require('../stitch.js');
+  const text=(value,extra={})=>({kind:'paragraph',text:value,...extra});
+  const running={kind:'heading',text:'前言',source:{attrs:{class:'running-header'},chapterId:'intro'}};
+  const numbered=n=>text(String(n),{source:{attrs:{role:'doc-pagebreak'}}});
+  const linked=text('111',{contentTree:{type:'element',tag:'p',children:[
+    {type:'element',tag:'a',attrs:{href:'#note'},children:[{type:'text',text:'111'}]}]}});
+  const part=(value,start,end)=>text(value,{witness:[{node:0,ranges:[[start,end]]}]});
+  const page=(n,blocks,start,end)=>({sourceUrl:'https://reader.example/read',
+    pageEvidence:{fingerprint:String(n)},blocks,
+    originalEvidence:{nodes:[{type:3,liveNode:'fixed',value:'文字相接',visibility:{ranges:[[start,end]]}}]}});
+  const pages=[page(1,[running,{kind:'heading',text:'前言'},part('文字',0,2),numbered(2)],0,2),
+    page(2,[running,part('相接',2,4),linked,text('77'),numbered(3)],2,4)];
+  const saved=JSON.stringify(pages);
+  const output=merge(pages);
+  assert.equal(output.text,'前言\n文字相接\n111\n77');
+  assert.equal(output.seams[0].source,'same-live-node-contiguous');
+  assert.equal(output.auditEvents.filter(event=>event.code==='reading-output-excluded').length,4);
+  assert.equal(JSON.stringify(pages),saved);
+  assert.equal(merge([pages[0],pages[0]]).blocks.filter(block=>block.text==='前言').length,4);
+  const uncertain=structuredClone(pages);
+  delete uncertain[1].originalEvidence;
+  assert.equal(merge(uncertain).text,'前言\n文字\n相接\n111\n77');
+  assert.equal(merge(uncertain).seams[0].uncertain,true);
+  assert.equal(merge([{blocks:[text('保留'),text('留在备份',{kind:'omit-output',originalKind:'paragraph',
+    classification:{method:'manual'}})]}]).text,'保留');
+  const figure=attrs=>({kind:'figure',text:'[图像]',contentTree:{type:'element',tag:'svg',attrs,children:[]}});
+  const figures=merge([{blocks:[figure({'aria-hidden':'true',role:'presentation'}),figure({})]}]);
+  assert.equal(figures.text,'[图像]');
+  assert.equal(figures.auditEvents[0].detail,'explicitly-decorative-media');
+  assert.equal(figures.auditEvents[1].detail,'unresolved-media-purpose');
+}
 const assert=require('node:assert/strict');
 const {merge,blocksOf,decideSeam}=require('../stitch.js');
 const B=(text,endsMidParagraph=false,startsMidParagraph=false,kind='paragraph')=>({kind,text,startsMidParagraph,endsMidParagraph});

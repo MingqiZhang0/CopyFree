@@ -1,5 +1,12 @@
 # Test matrix and evidence standards
 
+The semantic output regression in `stitch.test.cjs` covers marked physical
+pagination, repeat recordings, linked numbers, unknown media, exact UTF-16
+continuation, and conservative handling without original range evidence.
+`epub.test.cjs` checks that glyph wrappers collapse while definitions and
+direction and language attributes survive. Its synthetic publication also
+runs through the official EPUBCheck suite.
+
 ## Environment used for this handoff
 
 - Date: 2026-11-21

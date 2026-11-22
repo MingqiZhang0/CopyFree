@@ -14,11 +14,23 @@ popup.js append page in extension-origin IndexedDB
   | session version 4; optional JSON backup (session-backup.js)
   | styles compression via evidence-codec.js
   v
-stitch.js: non-destructive page-boundary decisions, manual overrides
+stitch.js: output-only pagination decisions, then page-boundary decisions
   v
 epub.js: strict escaped XHTML, safe supported semantics, manifest/spine/nav
   + TXT (plain text) + JSON evidence audit exports
 ```
+
+Reading output can exclude an explicitly marked edge page number, a marked
+running header or footer corroborated by a distinct neighboring capture, or
+standalone media explicitly marked both hidden to accessibility and decorative.
+Links, anchors, and manually classified structures are protected from automatic
+exclusion. The existing block review can exclude a block from TXT and EPUB and
+restore it to automatic classification. The audit identifies excluded page and
+block indices and source witnesses. After an exclusion exposes a new boundary,
+joining requires the same live source range evidence or a manual seam decision.
+The XHTML renderer unwraps attribute-free spans with no exported style
+and converts only a full paragraph's glyph-by-glyph
+definition wrapper to ordinary phrasing content.
 
 ## File map
 

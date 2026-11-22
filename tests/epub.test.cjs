@@ -23,3 +23,18 @@ if (process.env.COPYFREE_TEST_ARTIFACTS) {
   fs.writeFileSync(path.join(process.env.COPYFREE_TEST_ARTIFACTS,'copyfree-test-output.epub'),epub.bytes);
 }
 console.log('PASS: EPUB export chapter split, strict no dedup, merged paragraphs, preserved original data.');
+
+const element=(tag,children,attrs={},visual={})=>({type:'element',tag,attrs,visual,children});
+const literal=text=>({type:'text',text});
+const passage='这是普通正文，逐字包装只是阅读器布局的一部分。'.repeat(10);
+const wrapped=element('dfn',Array.from(passage,char=>element('span',[literal(char)])));
+const definition=element('dfn',[literal('术语')],{title:'术语'});
+const markup=build([{...b('paragraph',passage),contentTree:element('p',[wrapped])},
+  {...b('paragraph','术语甲'),contentTree:element('p',[definition,element('span',[literal('甲')],{lang:'zh',dir:'rtl'})])}],
+  {title:'Semantic wrappers'});
+const zipText=Buffer.from(markup.bytes).toString('utf8');
+assert.ok(zipText.includes('<p>'+passage+'</p>'));
+assert.ok(zipText.includes('<dfn title="术语">术语</dfn>'));
+assert.ok(zipText.includes('<span dir="rtl" lang="zh" xml:lang="zh">甲</span>'));
+if(process.env.COPYFREE_TEST_ARTIFACTS)
+  fs.writeFileSync(path.join(process.env.COPYFREE_TEST_ARTIFACTS,'copyfree-semantic-wrappers.epub'),markup.bytes);
