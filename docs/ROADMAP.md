@@ -134,3 +134,10 @@ coverage is the public single-page fixture, with authenticated reader
 compatibility unverified. Keep native multi-page reader comparisons,
 desktop/mobile EPUB readers and more public site layouts as open
 requirements for broader release claims.
+
+### RC1 capture refusal follow-up
+
+Offscreen CSS budget pollution is fixed, with an installed-extension
+regression and user-readable rejection reason codes. The reported original
+reader was not identified. Confirm its failure code and exact TXT/EPUB
+result before calling this incident closed or expanding the release scope.

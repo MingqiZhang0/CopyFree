@@ -278,3 +278,21 @@ Accepted values are preserved in full in both observation and backup paths.
 An unpacked upgrade keeps the same installation path and browser profile
 to preserve extension identity. See the installation guidance for JSON
 backup before changing either one.
+
+## Capture eligibility and rejection diagnostics
+
+Visibility, root selection and layout probes read computed style without
+registering CSS evidence. The dictionary is populated when storing an
+eligible observation, serializing its block, or explicitly preserving
+its source ancestry. Typography inference uses captured text nodes and
+their visible strings. Off-viewport cached elements can still leave
+exclusion rows but do not consume the page's style dictionary.
+
+The hard failure set records audit error codes independently of the bounded
+event detail list. Exhausting the event list is an explicit failure. The
+popup maps the first known failure to a short code and a fixed explanation
+before packing CSS or opening any write transaction. The in-memory
+developer diagnostic exposes reason codes, numeric limits and counters
+including evidence JSON length in UTF-16 units, excluding the diagnostic
+summary itself. It keeps audit details, text, CSS values and URLs out of the
+diagnostic export.

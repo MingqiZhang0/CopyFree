@@ -16,10 +16,12 @@ function captureStructuredPage(mode) {
     cssProperties:0,imagesEmbedded:0,imagesUnembedded:0,pseudoText:0,shadowRoots:0,
     unsupported:0,excluded:0}};
   let exceeded = false, scanned = 0, imageBytes = 0, imageCount = 0;
+  const failures=new Set();
   function warn(code, path, detail, severity='review') {
+    if(severity==='error')failures.add(code);
     if (audit.events.length < 150) audit.events.push({code,path:String(path||'').slice(0,400),
       detail:String(detail||'').slice(0,240),severity});
-    else { exceeded = true; }
+    else { exceeded = true; failures.add('audit-event-limit'); }
   }
   const tag = el => (el?.localName || '').toLowerCase();
   const round = value => Math.round(Number(value)*10)/10;
@@ -77,8 +79,8 @@ function captureStructuredPage(mode) {
     return cached;
   }
   function visual(el) {
-    const st=styleOf(el)?.style;
-    if(!st)return {};
+    if(!el||el.nodeType!==1)return {};
+    const st=cssCache.get(el)?.style||getComputedStyle(el);
     return {fontSizePx:parseFloat(st.fontSize)||null,fontWeight:parseFloat(st.fontWeight)||
       (st.fontWeight==='bold'?700:400),fontStyle:st.fontStyle,fontFamily:st.fontFamily,
       color:st.color,backgroundColor:st.backgroundColor,textDecoration:st.textDecorationLine,
@@ -101,8 +103,9 @@ function captureStructuredPage(mode) {
   }
   function onScreen(el) {
     if(!el||!el.isConnected||hidden(el))return false;
-    const style=styleOf(el)?.style;
-    if(style?.display==='contents')return true;
+    // Eligibility checks must not spend the reading region's evidence budget.
+    const style=getComputedStyle(el);
+    if(style.display==='contents')return true;
     const r=el.getBoundingClientRect();
     // Zero-size layout wrappers can still contain positioned visible children.
     if((!r.width||!r.height)&&style?.overflowX==='visible'&&style.overflowY==='visible')return true;
@@ -481,11 +484,11 @@ function captureStructuredPage(mode) {
     }
     for(const child of childrenOf(el)) {
       if(child.nodeType===3){pending.push(child);continue;}
-      if(child.nodeType!==1)continue;
+      if(child.nodeType!==1||!onScreen(child))continue;
       const childTag=tag(child);
       // Adjacent inline nodes and direct text belong to one logical paragraph;
       // unlike v1.9, they are not silently lost.
-      const display=visual(child).display;
+      const display=getComputedStyle(child).display;
       if(!isContentBlock(child)&&!['div','main','article','section','blockquote','ol','ul',
          'header','footer'].includes(childTag)&&display!=='block'&&display!=='flex'&&display!=='grid'&&
          !decorative(child))pending.push(child);
@@ -546,8 +549,8 @@ function captureStructuredPage(mode) {
     let best=null,bestWeight=-1;
     const recurse=(node,d)=>{
       if(d>50)return;
-      if(node.nodeType===3&&node.nodeValue?.trim()) {
-        const length=node.nodeValue.trim().length;
+      if(node.nodeType===3&&capturedTextNodes.has(node)&&node.nodeValue?.trim()) {
+        const length=visibleText(node).text.trim().length;
         const p=node.parentElement;
         const style=visual(p),weight=Math.min(length,250);
         const score=weight+(style.fontWeight||400)*.00001;
@@ -697,6 +700,7 @@ function captureStructuredPage(mode) {
     if(type===1)childrenOf(node).forEach((child,childIndex)=>observe(child,position,childIndex,depth+1));
   }
   if(root)observe(root,-1,0,0);
+  const originalObservationAborted=Boolean(root&&exceeded);
   audit.counts.originalRows=originalEvidence.nodes.length;
   audit.counts.originalRetained=originalEvidence.nodes.filter(row=>!row.excluded).length;
   audit.counts.originalUncertain=originalEvidence.nodes.filter(row=>row.visibility?.state==='uncertain').length;
@@ -781,9 +785,18 @@ function captureStructuredPage(mode) {
       fingerprint:(hash>>>0).toString(16).padStart(8,'0'),blockCount:blocks.length,
       textLength:joined.length,inferredHeadings:blocks.filter(b=>b.classification.method==='inferred-typography').length,
       unsupportedMedia:audit.counts.imagesUnembedded,viewport:{width:W,height:H,devicePixelRatio:devicePixelRatio||1}}};
-  // Measure serialization, not a rough block count. Do not silently clip data.
-  if(JSON.stringify(result).length>MAX_CAPTURE_BYTES){result.truncated=true;
-    warn('serialized-page-limit',pathFor(root),'Captured evidence exceeds per-page storage budget','error');}
+  // Measure the evidence payload (before the bounded diagnostic summary).
+  const serializedCharacters=JSON.stringify(result).length;
+  if(serializedCharacters>MAX_CAPTURE_BYTES){
+    exceeded=true;
+    warn('serialized-page-limit',pathFor(root),'Captured evidence exceeds per-page storage budget','error');
+  }
+  result.truncated=exceeded;
+  result.captureSummary={failureCodes:[...failures],serializedCharacters,
+    scannedCharacters:scanned,coverageChecked:Boolean(root),originalObservationAborted,
+    limits:{elements:MAX_NODES,originalRows:MAX_NODES,characters:MAX_TEXT,
+      cssStyles:MAX_CSS_CATALOG,serializedCharacters:MAX_CAPTURE_BYTES,
+      attributesPerElement:100,attributeCharacters:4096,originalRectsPerNode:256,depth:90,auditEvents:150}};
   try{range.detach?.();}catch(_){}
   return result;
 }

@@ -188,9 +188,38 @@ function exportEpub(result,bookTitle,author){
  setTimeout(()=>URL.revokeObjectURL(url),10000);
  return publication;
 }
+const captureFailures={
+ 'reader-current-region-uncertain':['CF-REGION','无法唯一确认当前阅读页面'],
+ 'visible-text-uncovered':['CF-TEXT','阅读区域内有可见文字未被完整识别'],
+ 'dom-node-limit':['CF-NODES','当前阅读区域的 DOM 元素数量超限'],
+ 'original-dom-limit':['CF-DOM','原始 DOM 的节点数量或嵌套层级超限'],
+ 'visible-text-limit':['CF-CHARS','当前阅读页的可见文字处理量超限'],
+ 'original-text-limit':['CF-CHARS','当前阅读页的原始文字节点总量超限'],
+ 'css-catalog-limit':['CF-CSS','当前阅读页的样式种类过多'],
+ 'css-property-size':['CF-CSS','当前阅读页有样式值超出长度限制'],
+ 'pseudo-content-limit':['CF-CSS','当前阅读页的 CSS 生成内容表达式过长'],
+ 'pseudo-text-limit':['CF-CSS','当前阅读页的 CSS 生成文字过长'],
+ 'serialized-page-limit':['CF-SIZE','当前阅读页的证据体积超限'],
+ 'original-attribute-limit':['CF-ATTR','当前阅读页的 DOM 属性数量或长度超限'],
+ 'attribute-size':['CF-ATTR','当前阅读页有 DOM 属性超出长度限制'],
+ 'dom-depth-limit':['CF-DEPTH','当前阅读页的 DOM 嵌套层级超限'],
+ 'original-geometry-limit':['CF-RECTS','当前阅读页的节点几何矩形数量超限'],
+ 'audit-event-limit':['CF-AUDIT','当前阅读页需要记录的审计事件数量超限']
+};
+function captureErrorCodes(result){
+ const codes=result.captureSummary?.failureCodes||
+   (result.audit?.events||[]).filter(event=>event.severity==='error').map(event=>event.code);
+ return [...new Set(codes.filter(code=>Object.hasOwn(captureFailures,code)))];
+}
+function captureError(result){
+ const [code,detail]=captureFailures[captureErrorCodes(result)[0]]||
+   ['CF-UNKNOWN','当前页的证据完整性检查未通过'];
+ return detail+'，本次未保存，已有记录不受影响。 ['+code+']';
+}
+
 async function recordPage(){
  const r=await extractCurrent();
- if(r.truncated)throw new Error('当前页证据不完整或阅读区域不明确，已取消保存。');
+ if(r.truncated)throw new Error(captureError(r));
  if(!r.text)throw new Error(T.noText);
  const css=await CopyFreeCodec.pack(r.styles||[]);
  const page={title:r.title||activeTab.title||'',text:r.text,blocks:r.blocks||[],
@@ -359,12 +388,29 @@ if(diagnosticButton) {
    const result=await extractCurrent();
    const evidence=result.pageEvidence;
    const eventCounts={};
+   const failureCodes=captureErrorCodes(result);
+   const summary=result.captureSummary;
+   const counts=result.audit?.counts;
+   const safeLimits={};
+   for(const name of ['elements','originalRows','characters','cssStyles','serializedCharacters',
+     'attributesPerElement','attributeCharacters','originalRectsPerNode','depth','auditEvents']){
+     const value=summary?.limits?.[name];
+     if(Number.isSafeInteger(value)&&value>=0)safeLimits[name]=value;
+   }
    for(const {code} of result.audit?.events||[])eventCounts[code]=(eventCounts[code]||0)+1;
    preview.value=JSON.stringify({format:'copyfree-visibility-diagnostic/v1',
      frameId:result.frameId??null,frameScope:'top-document',
      region:evidence?.region?{method:evidence.region.method,rects:evidence.region.rects}:null,
      viewport:evidence?.viewport??null,visibility:evidence?.visibility??null,
-     blocks:evidence?.blockCount??0,aborted:result.truncated===true,eventCounts},null,2);
+     blocks:evidence?.blockCount??0,aborted:result.truncated===true,eventCounts,
+     failureCode:result.truncated?(captureFailures[failureCodes[0]]?.[0]||'CF-UNKNOWN'):null,
+     failureReasons:failureCodes,
+     capture:{elements:counts?.elements??null,originalRows:counts?.originalRows??null,
+       cssStyles:counts?.cssStyles??null,textCharacters:evidence?.textLength??null,
+       scannedCharacters:summary?.scannedCharacters??null,
+       serializedCharacters:summary?.serializedCharacters??null,
+       coverageChecked:summary?.coverageChecked??null,
+       originalObservationAborted:summary?.originalObservationAborted??null,limits:safeLimits}},null,2);
    download.hidden=false;
    show('已生成脱敏诊断预览。','ok');
  }));

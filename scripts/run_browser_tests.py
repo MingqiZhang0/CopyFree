@@ -13,6 +13,7 @@ order = [
     'browser_typography.py',
     'browser_popup.py',
     'browser_installed.py',
+    'browser_capture_rejection.py',
     'browser_long_session.py',
     'browser_deep_structure.py',
     'browser_complex.py',

@@ -450,3 +450,29 @@ optional full local reader run. It opens the archive, follows TOC and
 cross-chapter links, and verifies images, quote, list, table, Ruby and
 footnote rendering on synthetic exports. Desktop Calibre/Thorium and
 mobile readers were not exercised.
+
+## RC1 capture refusal investigation
+
+The reported issue has visible Chinese text, one saved page, and a generic
+abort message. The supplied attachment contains a description only. The
+original site, screenshot and its diagnostic are unavailable, so its exact
+failure code is unverified.
+
+`python tests/browser_capture_rejection.py` reproduces the same generic
+refusal on RC1 in a synthetic installed extension: 380 offscreen cached
+elements spend the 360-style budget during eligibility probes. The test
+now verifies the exact captured headings, Chinese paragraphs and UTF-16
+ranges, TXT, EPUB paragraphs and emphasis. A 4097-character in-scope DOM
+attribute then intentionally rejects the next capture with CF-ATTR. Exact
+session JSON comparison proves the previous page, original observations
+and manual classification survive. TXT/EPUB still export and a later normal
+record succeeds. Diagnostics verify the original-observation failure flag
+and contain only the prescribed redacted fields. The fixture also supports
+COPYFREE_BROWSER_EXE for actual branded GUI runs.
+
+The reviewed rejection families cover ambiguous marker selection, visible
+text coverage, original/derived DOM depth and node budgets, text, CSS
+dictionary/property/pseudo limits, attributes, geometry, page serialization
+and audit event capacity. Image load, origin-clean and resource failures
+have separate audited fallback behavior. Injection, empty capture, and
+storage failure remain outside the truncated capture classification.
