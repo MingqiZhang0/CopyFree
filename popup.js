@@ -389,7 +389,7 @@ if(auditButton)auditButton.addEventListener('click',()=>handle(async()=>{
   const options={title:session.epubMeta?.title||defaultBookTitle(session.title),
     author:session.epubMeta?.author||'',bookInfo:session.bookInfo||{}};
   const publication=CopyFreeEpub.build(result.blocks,options);
-  const report={format:'copyfree-audit/v1',version:'1.10.0',createdAt:new Date().toISOString(),
+  const report={format:'copyfree-audit/v1',version:chrome.runtime?.getManifest?.()?.version||'',createdAt:new Date().toISOString(),
     scope:'Only manually captured visible DOM; not a guarantee of full source-book fidelity',
     pages:session.pages.map((p,i)=>({number:i+1,sourceUrl:p.sourceUrl,
       pageEvidence:p.pageEvidence,counts:p.audit?.counts||{},events:p.audit?.events||[],

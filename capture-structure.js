@@ -290,7 +290,7 @@ function captureStructuredPage(mode) {
     for(const item of Array.from(el.attributes||[])) {
       // Never serialize executable handlers or input-related state.
       if(/^on/i.test(item.name)||['value','nonce','integrity','srcdoc','autofocus'].includes(item.name))continue;
-      if(item.value.length>2048){exceeded=true;warn('attribute-size',pathFor(el),item.name+' exceeded 2048 characters','error');continue;}
+      if(item.value.length>4096){exceeded=true;warn('attribute-size',pathFor(el),item.name+' exceeded 4096 characters','error');continue;}
       attrs[item.name]=item.value;
     }
     return attrs;
@@ -676,7 +676,7 @@ function captureStructuredPage(mode) {
           row.omitted.push(attr.name);
         else row.attributes.push([attr.name,attr.value]);
       }
-      if(node.attributes.length>100||[...node.attributes].some(a=>a.name.length>160||a.value.length>2048&&
+      if(node.attributes.length>100||[...node.attributes].some(a=>a.name.length>160||a.value.length>4096&&
          !row.omitted.includes(a.name))){
         exceeded=true;warn('original-attribute-limit',pathFor(node),'Original attributes exceed budget','error');return;
       }

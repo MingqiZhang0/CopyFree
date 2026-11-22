@@ -124,3 +124,13 @@ opens actual generated archives in an optional validation lane. P3 should
 compare browser-visible source and reader output on consented multi-page
 and authenticated reader samples. Independent desktop and mobile reader
 compatibility, complex CSS counters and cross-page list numbering remain open.
+
+### P3 release decision
+
+1.11.0 RC1 is a limited unpacked candidate for the tested Windows Chrome
+and Edge flows on the Standard Ebooks scroll sample. The observed
+Wikisource annotation mismatch remains outside acceptance. Douban
+coverage is the public single-page fixture, with authenticated reader
+compatibility unverified. Keep native multi-page reader comparisons,
+desktop/mobile EPUB readers and more public site layouts as open
+requirements for broader release claims.

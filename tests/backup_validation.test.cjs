@@ -21,10 +21,14 @@ const clean = importJSON(backup({type:'element',tag:'a',attrs:{
   href:'#note',onclick:'handler',srcdoc:'markup',nonce:'secret'
 },children:[leaf]})).session.pages[0].blocks[0].contentTree;
 assert.deepEqual(clean.attrs,{href:'#note'});
+const longAttribute='x'.repeat(4096);
+const preserved=importJSON(backup({type:'element',tag:'span',attrs:{title:longAttribute},
+  children:[leaf]})).session.pages[0].blocks[0].contentTree;
+assert.equal(preserved.attrs.title,longAttribute);
 for (const tree of [
   {type:'unknown'}, {type:'element',tag:'script'}, nest(1,null),
   {type:'text',text:'x'.repeat(160001)},
-  {type:'element',tag:'span',attrs:{title:'x'.repeat(2049)}},
+  {type:'element',tag:'span',attrs:{title:'x'.repeat(4097)}},
   {type:'element',tag:'span',children:Array(3501).fill(leaf)}
 ]) assert.throws(() => importJSON(backup(tree)), /DOM/u);
 for (const cssCompressed of [

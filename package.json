@@ -1,7 +1,7 @@
 {
   "name": "copyfree-extension",
   "private": true,
-  "version": "1.10.0",
+  "version": "1.11.0-rc.1",
   "description": "Codex handoff: local manual visible DOM capture and structure-aware EPUB",
   "scripts": {
     "test": "node scripts/run-node-tests.mjs",

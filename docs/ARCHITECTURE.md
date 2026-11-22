@@ -260,3 +260,21 @@ occurrences, declares bitmap width and height from the PNG header, and uses
 responsive sizing on inline and block images. Incomplete or inaccessible
 media remain explicitly audited; originalEvidence alone cannot reconstruct
 the saved PNG.
+
+## P3 release scope and safety
+
+The runtime manifest grants activeTab, scripting, clipboardWrite and storage.
+Capture is top-frame, initiated by the action popup, with no background
+worker or persistent host permission. Text, CSS evidence and media are
+stored in the installation's local IndexedDB. Export uses local downloads
+and JSON restoration validates evidence before replacing the active
+session in a transaction. EPUB only emits its supported XHTML and checked
+links; image evidence is bounded encoded PNG rather than original files.
+
+The source attribute cap is 4096 characters, with the existing page-level
+budget still enforced. Wikisource exposed an intact 4095-character data-mw
+attribute that triggered a safe refusal under the previous 2048 limit.
+Accepted values are preserved in full in both observation and backup paths.
+An unpacked upgrade keeps the same installation path and browser profile
+to preserve extension identity. See the installation guidance for JSON
+backup before changing either one.

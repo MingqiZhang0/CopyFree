@@ -16,7 +16,7 @@
     for(const [key,value] of Object.entries(obj)) {
       if(typeof key!=='string'||key.length>160||!/^[\w:.-]+$/.test(key)||
         /^on/i.test(key)||['value','srcdoc','nonce','integrity'].includes(key))continue;
-      if(typeof value!=='string'||value.length>2048)throw new Error('DOM 属性过长或格式无效');
+      if(typeof value!=='string'||value.length>4096)throw new Error('DOM 属性过长或格式无效');
       attrs[key]=value;
     }
     return attrs;
@@ -242,7 +242,7 @@
           if(!string(node.name,512)||!string(node.namespace,2048)||!style(node.styleId)||
              !['open','unobserved'].includes(node.shadow)||
              !Array.isArray(node.attributes)||node.attributes.length>100||node.attributes.some(entry=>
-               !Array.isArray(entry)||entry.length!==2||!string(entry[0],160)||!string(entry[1],2048)||
+               !Array.isArray(entry)||entry.length!==2||!string(entry[0],160)||!string(entry[1],4096)||
                /^on/i.test(entry[0])||['value','nonce','integrity','srcdoc','autofocus'].includes(entry[0]))||
              !Array.isArray(node.omitted)||node.omitted.length>100||!node.omitted.every(name=>string(name,160))||
              !Array.isArray(node.pseudo)||node.pseudo.length>3||node.pseudo.some(p=>

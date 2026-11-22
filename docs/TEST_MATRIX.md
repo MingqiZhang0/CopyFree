@@ -408,3 +408,45 @@ followed their TOC and footnote, and rendered nested lists, a fitting table,
 Chinese quote text, ruby, an embedded image and a joined paragraph. This
 does not exercise a desktop reader or authenticated website. The optional
 renderer introduces no extension runtime or CI dependency.
+
+## P3 limited release candidate
+
+Windows 11, installed browsers in isolated headful profiles. The native
+extension action opens the real popup; DevTools supplies the test user
+gesture. Export and restore use the same extension document in a background
+tab to avoid GUI popup focus loss. The browser implementations are Google
+Chrome 158.0.8127.36 and Microsoft Edge 158.0.4370.33.
+
+| Source and access | Browser | Recorded screens | Acceptance |
+| --- | --- | ---: | --- |
+| Standard Ebooks, public Alice chapter | Chrome | 3 | 4/3/3 fully visible paragraphs in ordered DOM, saved text, TXT and EPUB |
+| Standard Ebooks, same public chapter | Edge | 3 | 4/4/3 fully visible paragraphs in ordered DOM, saved text, TXT and EPUB |
+| Wikisource, public Alice chapter | Chrome | 3 | The attribute refusal is fixed; the third screen still fails strict paragraph comparison around a bracketed annotation |
+| Douban public preview | Bundled Chromium | 1 | Installed capture and TXT/EPUB quote regression |
+| Authenticated reader | — | — | NOT VERIFIED |
+
+The public test compares fully visible paragraphs, with per-line geometry
+and hit checks as an independent baseline. It normalizes HTML whitespace
+and ignores the visually zero-width U+200B for comparison. It checks sampled
+paragraph order in raw node values, saved page text, TXT and EPUB spine.
+It also checks clipboard equality, restart with append, successful backup
+restoration, exact saved observations, and equivalent re-export. This is
+sampled paragraph verification across normally scrolled viewports, not a
+full chapter comparison or a test of next-chapter links.
+
+Run `python tests/browser_public_acceptance.py BROWSER_EXE standardebooks`
+for each Windows browser. The fixture leaves private and public reading
+artifacts in isolated temporary storage and prints counts on success.
+
+The candidate package is produced from an explicit Git commit by
+`python scripts/package_candidate.py COMMIT dist`. Runtime files are
+allowlisted, with a manifest permission check, ZIP integrity check and
+SHA-256 sidecar. `python tests/browser_upgrade.py BROWSER_EXE OLD_ZIP NEW_ZIP`
+verifies a clean install, forward upgrade and rollback at the same path
+and confirms the full recorded session across all three versions.
+
+EPUB.js 0.3.93 with JSZip 3.10.1 is the independent EPUB engine used in the
+optional full local reader run. It opens the archive, follows TOC and
+cross-chapter links, and verifies images, quote, list, table, Ruby and
+footnote rendering on synthetic exports. Desktop Calibre/Thorium and
+mobile readers were not exercised.

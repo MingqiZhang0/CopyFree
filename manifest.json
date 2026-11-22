@@ -2,7 +2,8 @@
   "manifest_version": 3,
   "name": "CopyFree - Manual Pages",
   "short_name": "CopyFree",
-  "version": "1.10.0",
+  "version": "1.11.0.1",
+  "version_name": "1.11.0 RC1",
   "description": "Manual visible-DOM capture with bounded DOM/CSS evidence and structure-aware EPUB, reviewable page joins, JSON backups and local TXT/EPUB exports.",
   "permissions": [
     "activeTab",

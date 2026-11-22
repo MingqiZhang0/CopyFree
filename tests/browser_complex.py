@@ -24,6 +24,7 @@ with sync_playwright() as pw:
       <blockquote><p>引用一</p><p id="last">引用二</p></blockquote>
       </main>""")
     page.add_script_tag(path=str(ROOT / 'capture-structure.js'))
+    page.locator('.literal').evaluate("(el)=>el.setAttribute('data-fixture','x'.repeat(4095))")
     result = page.evaluate("captureStructuredPage('screen-strict')")
     assert not result['truncated']
     assert any(event['code']=='custom-marker-native-fallback' for event in result['audit']['events'])
@@ -36,6 +37,8 @@ const B = require('./session-backup'), R = require('./rebuild'), S = require('./
 const capture = JSON.parse(fs.readFileSync(0, 'utf8'));
 const page = B.importJSON(B.exportJSON({version:4,pages:[capture]},'fixture')).session.pages[0];
 const evidence = JSON.stringify(page.originalEvidence);
+assert.ok(page.originalEvidence.nodes.some(row=>row.attributes?.some(([key,value])=>
+  key==='data-fixture'&&value==='x'.repeat(4095))));
 const result = R.analyze(page.originalEvidence,page.styles);
 assert.ok(result.blocks, result.reason);
 assert.ok(result.blocks.some(b=>b.witness.some(w=>w.basis==='computed-literal')));
