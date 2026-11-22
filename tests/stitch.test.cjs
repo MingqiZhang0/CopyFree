@@ -32,6 +32,33 @@
   assert.equal(figures.text,'[图像]');
   assert.equal(figures.auditEvents[0].detail,'explicitly-decorative-media');
   assert.equal(figures.auditEvents[1].detail,'unresolved-media-purpose');
+
+  const element=(tag,attrs,children)=>({type:'element',tag,attrs,children});
+  const literal=text=>({type:'text',text});
+  const current={tag:'div',attrs:{class:'page curr-page'}};
+  const header={kind:'heading',text:'前言',source:{tag:'h3',ancestors:[
+    {tag:'div',attrs:{class:'hd'}},current]},
+    contentTree:element('h3',{},[element('a',{href:'/ebook/10/',target:'_blank'},[literal('前言')])])};
+  const footer=n=>text(String(n),{source:{tag:'div',attrs:{class:'ft'},ancestors:[current]},
+    contentTree:element('div',{class:'ft'},[literal(String(n))])});
+  const annotation={...linked,source:{tag:'div',attrs:{class:'annotation-counter-layer'}}};
+  const dot={...figure({}),source:{tag:'svg',ancestors:[
+    {attrs:{class:'note-dot hot-note'}},{attrs:{class:'note'}},
+    {attrs:{class:'page-marking-container'}},current]}};
+  const douban=(n,blocks)=>({sourceUrl:'https://read.douban.com/reader/ebook/10/',
+    pageEvidence:{reader:true,region:{method:'current-marker'},fingerprint:String(n)},blocks});
+  const readerPages=[douban(1,[header,{kind:'heading',text:'前言'},text('未证实的上半段'),footer(2)]),
+    douban(2,[header,text('未证实的下半段'),text('40'),footer(3),dot,annotation])];
+  const readerOutput=merge(readerPages);
+  assert.equal(readerOutput.text,'前言\n未证实的上半段\n未证实的下半段\n40\n111');
+  assert.equal(readerOutput.seams[0].source,'unverified-after-pagination-cleanup');
+  assert.equal(readerOutput.auditEvents.filter(e=>e.code==='reading-output-excluded').length,5);
+  const altered=structuredClone(readerPages);
+  altered[0].blocks[0].contentTree.children[0].attrs.href='#note';
+  assert.equal(merge(altered).blocks.filter(block=>block.kind==='heading').length,3);
+  const sameName=readerPages.map((page,i)=>douban(i+1,[{kind:'heading',text:'相同标题'},text('正文')]));
+  assert.equal(merge(sameName).blocks.filter(block=>block.kind==='heading').length,2);
+  assert.ok(merge(sameName).auditEvents.some(e=>e.detail==='unverified-running-heading'));
 }
 const assert=require('node:assert/strict');
 const {merge,blocksOf,decideSeam}=require('../stitch.js');

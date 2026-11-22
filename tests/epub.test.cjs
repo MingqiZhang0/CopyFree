@@ -27,8 +27,9 @@ console.log('PASS: EPUB export chapter split, strict no dedup, merged paragraphs
 const element=(tag,children,attrs={},visual={})=>({type:'element',tag,attrs,visual,children});
 const literal=text=>({type:'text',text});
 const passage='这是普通正文，逐字包装只是阅读器布局的一部分。'.repeat(10);
-const wrapped=element('dfn',Array.from(passage,char=>element('span',[literal(char)])));
-const definition=element('dfn',[literal('术语')],{title:'术语'});
+const wrapped=element('dfn',passage.match(/.{1,2}/gu).map(part=>
+  element('span',[literal(part)],{class:'source-fragment','data-fragment':'text'})),{class:'source-layout'});
+const definition=element('dfn',[element('span',[literal('术语')],{class:'source-fragment'})],{title:'术语'});
 const markup=build([{...b('paragraph',passage),contentTree:element('p',[wrapped])},
   {...b('paragraph','术语甲'),contentTree:element('p',[definition,element('span',[literal('甲')],{lang:'zh',dir:'rtl'})])}],
   {title:'Semantic wrappers'});
@@ -36,5 +37,20 @@ const zipText=Buffer.from(markup.bytes).toString('utf8');
 assert.ok(zipText.includes('<p>'+passage+'</p>'));
 assert.ok(zipText.includes('<dfn title="术语">术语</dfn>'));
 assert.ok(zipText.includes('<span dir="rtl" lang="zh" xml:lang="zh">甲</span>'));
+const extra=build([{...b('paragraph','ABC'),contentTree:element('p',[
+  element('span',[literal('A')],{class:'source-fragment'}),
+  element('span',[literal('B')],{class:'source-fragment',id:'target'}),
+  element('span',[literal('C')],{'aria-label':'Spoken C','data-visual':'0'})])}],{title:'Span semantics'});
+assert.match(Buffer.from(extra.bytes).toString('utf8'),
+  /<p>A<span id="cf-id-\d+">B<\/span><span aria-label="Spoken C">C<\/span><\/p>/);
+const word=(offset,text)=>element('span',text?[literal(text)]:[],
+  {class:'word','data-offset':String(offset),'data-length':String(text.length||1)});
+const split=element('dfn',[word(0,''),word(1,'年份'),word(3,'2026')],{splited:''},{fontStyle:'italic'});
+const readerWrapped=build([{...b('paragraph','年份2026'),sourceUrl:'https://read.douban.com/reader/ebook/1/',
+  contentTree:element('p',[split])}],{title:'Reader fragments'});
+assert.ok(Buffer.from(readerWrapped.bytes).toString('utf8').includes('<p>年份2026</p>'));
+const termWrapped=build([{...b('paragraph','年份2026'),sourceUrl:'https://reader.example/',
+  contentTree:element('p',[split])}],{title:'Attributed definition'});
+assert.ok(Buffer.from(termWrapped.bytes).toString('utf8').includes('<dfn style="font-style:italic">年份2026</dfn>'));
 if(process.env.COPYFREE_TEST_ARTIFACTS)
   fs.writeFileSync(path.join(process.env.COPYFREE_TEST_ARTIFACTS,'copyfree-semantic-wrappers.epub'),markup.bytes);

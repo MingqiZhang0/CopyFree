@@ -187,10 +187,49 @@
       !media.media?.alt&&!media.media?.encoded&&media.attrs?.['aria-hidden']==='true'&&
       (media.attrs.role==='presentation'||media.attrs.role==='none');
   }
+  function doubanBook(page) {
+    if(page.pageEvidence?.reader!==true||page.pageEvidence?.region?.method!=='current-marker')return null;
+    try {
+      const url=new URL(page.sourceUrl);
+      if(url.protocol==='https:'&&['read.douban.com','reader.douban.com'].includes(url.hostname))
+        return url.pathname.match(/^\/reader(\/ebook\/\d+\/)$/)?.[1]||null;
+    }catch(_){}
+    return null;
+  }
+  const hasClass=(node,name)=>String(node?.attrs?.class||'').split(/\s+/).includes(name);
+  const currentBox=node=>hasClass(node,'page')&&hasClass(node,'curr-page');
+  function doubanRole(block,book) {
+    if(!book)return null;
+    const source=block.source,ancestors=source?.ancestors||[],tree=block.contentTree;
+    if(block.kind==='heading'&&source?.tag==='h3'&&hasClass(ancestors[0],'hd')&&currentBox(ancestors[1])&&
+       tree?.children?.length===1){
+      const link=tree.children[0];
+      if(link.tag==='a'&&link.attrs?.href===book&&Object.keys(link.attrs).every(k=>k==='href'||k==='target')&&
+         link.children?.length&&link.children.every(child=>child.type==='text'))return 'douban-running-header';
+    }
+    if(block.kind==='paragraph'&&source?.tag==='div'&&hasClass(source,'ft')&&currentBox(ancestors[0])&&
+       /^[0-9]{1,8}$/.test(block.text.trim())&&tree?.children?.length&&
+       tree.children.every(child=>child.type==='text')&&
+       (!source.attrs.id||source.attrs.id==='page-captain'))return 'douban-print-page-number';
+    if(block.kind==='figure'&&tree?.tag==='svg'&&block.text==='[图像]'&&!tree.media?.encoded&&!tree.media?.alt&&
+       hasClass(ancestors[0],'note-dot')&&hasClass(ancestors[0],'hot-note')&&hasClass(ancestors[1],'note')&&
+       hasClass(ancestors[2],'page-marking-container')&&ancestors.slice(3).some(currentBox))
+      return 'douban-annotation-overlay-icon';
+    return null;
+  }
   function merge(rawPages) {
     const result=[],seams=[];
     const pages=Array.isArray(rawPages)?rawPages:[];
     const blocks=pages.map(blocksOf), exclusions=[],reviews=[];
+    const books=pages.map(doubanBook);
+    const readerRoles=blocks.map((items,i)=>items.map(block=>doubanRole(block,books[i])));
+    const knownPageAnchorReferenced=blocks.some(items=>items.some(block=>{
+      function references(node) {
+        return node?.type==='element'&&(/#page-captain$/.test(node.attrs?.href||'')||
+          node.children?.some(references));
+      }
+      return references(block.contentTree);
+    }));
     const edge=(items,role)=>role==='running-footer'?items?.at(-1):items?.[0];
     function repeatedAtEdge(block,index,role,matchRole) {
       const page=pages[index];
@@ -213,6 +252,22 @@
         const hasLinks=addressable(block.contentTree)||block.source?.attrs?.id||block.source?.attrs?.href||
           block.source?.ancestors?.some(ancestor=>ancestor.tag==='a');
         let reason=block.omitOutput?'manual-output-exclusion':null;
+        const readerRole=readerRoles[i][index];
+        if(!reason&&!block.originalKind&&readerRole){
+          if(readerRole==='douban-running-header'&&
+             repeatedAtEdge(block,i,'running-header',match=>doubanRole(match,books[i])===readerRole)&&
+             !block.source?.attrs?.id&&!block.contentTree?.attrs?.id)reason=readerRole;
+          if(readerRole==='douban-print-page-number'&&
+             !(block.source?.attrs?.id&&knownPageAnchorReferenced)&&
+             blocks[i].slice(index+1).every(after=>hasClass(after.source,'annotation-counter-layer')||
+               doubanRole(after,books[i])==='douban-annotation-overlay-icon')&&
+             [i-1,i+1].some(neighbor=>books[neighbor]===books[i]&&pages[neighbor].sourceUrl===page.sourceUrl&&
+               pages[neighbor].pageEvidence.fingerprint&&
+               pages[neighbor].pageEvidence.fingerprint!==page.pageEvidence.fingerprint&&
+               readerRoles[neighbor].some((candidate,j)=>candidate===readerRole&&
+                 Number(blocks[neighbor][j].text)-Number(block.text)===neighbor-i)))reason=readerRole;
+          if(readerRole==='douban-annotation-overlay-icon'&&!hasLinks)reason=readerRole;
+        }
         if(!reason&&!block.originalKind&&!hasLinks){
           if(role==='print-page-number'&&number&&atEdge)reason=role;
           else if(role?.startsWith('running-')&&
@@ -221,11 +276,11 @@
         }
         const location={page:i+1,block:index+1,path:block.source?.path||'',witness:block.witness||[]};
         if(reason)exclusions.push({...location,code:'reading-output-excluded',detail:reason});
-        else if(!hasLinks){
+        else if(!hasLinks||readerRole){
           const repeatedHeading=block.kind==='heading'&&atEdge&&
             ['running-header','running-footer'].some(position=>
               repeatedAtEdge(block,i,position,match=>match.kind==='heading'));
-          const review=role||(number&&atEdge?'unverified-edge-number':
+          const review=readerRole||role||(number&&atEdge?'unverified-edge-number':
             repeatedHeading?'unverified-running-heading':
             block.kind==='figure'&&block.text==='[图像]'?'unresolved-media-purpose':null);
           if(review)reviews.push({...location,code:'reading-output-review',detail:review});

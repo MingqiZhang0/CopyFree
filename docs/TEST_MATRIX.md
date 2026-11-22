@@ -7,6 +7,11 @@ continuation, and conservative handling without original range evidence.
 direction and language attributes survive. Its synthetic publication also
 runs through the official EPUBCheck suite.
 
+The same regressions cover synthetic Douban reader chrome and source-marked
+`dfn[splited]` fragments, including multi-character and empty offline fragments.
+They keep a genuine heading, anchored and accessible spans, linked annotations
+and a same-name heading with insufficient pagination evidence.
+
 ## Environment used for this handoff
 
 - Date: 2026-11-21

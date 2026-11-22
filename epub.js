@@ -249,18 +249,34 @@
     const start=attrs?.start;
     return /^[+-]?\d{1,7}$/.test(start||'')?' start="'+Number(start)+'"':'';
   }
+  function layoutAttributes(attrs,extra=[]) {
+    return Object.keys(attrs||{}).every(name=>name==='class'||name.startsWith('data-')||extra.includes(name));
+  }
   function neutralSpan(node,parent,baseline) {
-    return node.tag==='span'&&!Object.keys(node.attrs||{}).length&&!epubStyle(node,parent,baseline)&&
+    return node.tag==='span'&&layoutAttributes(node.attrs)&&!epubStyle(node,parent,baseline)&&
       (!node.visual?.direction||node.visual.direction===parent?.visual?.direction);
   }
-  function paragraphWrapper(node,parent,baseline) {
+  function paragraphWrapper(node,parent,context) {
     const children=node.children||[];
-    // A whole paragraph of individually wrapped glyphs is a layout pattern,
-    // unlike an inline definition or an explicitly attributed definition.
-    return node.tag==='dfn'&&parent?.tag==='p'&&parent.children.length===1&&
-      !Object.keys(node.attrs||{}).length&&children.length>=16&&
-      children.every(child=>neutralSpan(child,node,baseline)&&child.children?.length===1&&
-        child.children[0].type==='text'&&Array.from(child.children[0].text).length===1);
+    const attrs=node.attrs||{};
+    if(node.tag!=='dfn'||parent?.tag!=='p'||parent.children.length!==1||
+       !layoutAttributes(attrs,['splited'])||/(?:^|[\s_-])(?:term|definition|dfn)(?:$|[\s_-])/i.test(attrs.class||''))
+      return false;
+    const plainSpan=child=>child.tag==='span'&&child.children?.length&&
+      child.children.every(part=>part.type==='text');
+    const readerSplit=Object.hasOwn(attrs,'splited')&&
+      /^https:\/\/(?:read|reader)\.douban\.com\/reader\/ebook\/\d+\//.test(context.baseUrl);
+    if(readerSplit)return children.filter(plainSpan).length>=2&&children.every(child=>
+      (plainSpan(child)||(!child.children?.length&&neutralSpan(child,node,context.baseline)))&&
+      /(?:^|\s)word(?:\s|$)/.test(child.attrs?.class||'')&&
+      /^\d+$/.test(child.attrs?.['data-offset']||'')&&
+      /^\d+$/.test(child.attrs?.['data-length']||''));
+    if(Object.hasOwn(attrs,'splited')||children.length<16||
+       !children.every(child=>plainSpan(child)&&neutralSpan(child,node,context.baseline)))return false;
+    const lengths=children.map(child=>Array.from(structureText(child)).length);
+    return lengths.every(length=>length===1)||
+      (lengths.filter(length=>length>=1&&length<=4).length>=lengths.length*.8&&
+       lengths.every(length=>length<=16)&&/[，。！？、；,.!?;]/u.test(structureText(node)));
   }
   function renderTreeNode(node,context,parent=null) {
     if(!node)return '';
@@ -268,7 +284,7 @@
     if(node.type==='generated')return '<span class="css-generated">'+fragment(node.text)+'</span>';
     if(node.type!=='element')return '';
     const t=node.tag,attrs=node.attrs||{};
-    const wrapper=paragraphWrapper(node,parent,context.baseline);
+    const wrapper=paragraphWrapper(node,parent,context);
     const style=epubStyle(wrapper?{...node,visual:{...node.visual,fontStyle:parent.visual?.fontStyle}}:node,
       parent,context.baseline);
     if(['img','canvas','svg'].includes(t)) {
@@ -303,6 +319,22 @@
     if(typeof language==='string'&&/^[a-zA-Z0-9-]{2,35}$/.test(language))
       a+=' lang="'+language+'" xml:lang="'+language+'"';
     if(safeTag==='dfn'&&attrs.title)a+=' title="'+escapeXml(attrs.title)+'"';
+    if(t==='span'){
+      if(typeof attrs.title==='string'&&attrs.title)a+=' title="'+escapeXml(attrs.title)+'"';
+      if(/^(?:note|term|definition|presentation|none|doc-noteref|doc-pagebreak)$/.test(attrs.role||''))
+        a+=' role="'+attrs.role+'"';
+      if(typeof attrs['aria-label']==='string'&&attrs['aria-label'])
+        a+=' aria-label="'+escapeXml(attrs['aria-label'])+'"';
+      if(['true','false'].includes(attrs['aria-hidden']))a+=' aria-hidden="'+attrs['aria-hidden']+'"';
+      for(const name of ['aria-labelledby','aria-describedby']){
+        if(typeof attrs[name]!=='string')continue;
+        const ids=attrs[name].trim().split(/\s+/).flatMap(id=>{
+          const targets=context.ids.get(id);
+          return targets?.length===1&&targets[0].name===context.name?[targets[0].id]:[];
+        });
+        if(ids.length)a+=' '+name+'="'+ids.join(' ')+'"';
+      }
+    }
     const children=(node.children||[]).map(child=>renderTreeNode(child,context,node)).join('');
     if(!a&&!style&&(wrapper||neutralSpan(node,parent,context.baseline)))return children;
     // tbody/thead/tr/caption are retained within real XHTML tables.

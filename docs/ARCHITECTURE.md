@@ -29,8 +29,12 @@ restore it to automatic classification. The audit identifies excluded page and
 block indices and source witnesses. After an exclusion exposes a new boundary,
 joining requires the same live source range evidence or a manual seam decision.
 The XHTML renderer unwraps attribute-free spans with no exported style
-and converts only a full paragraph's glyph-by-glyph
-definition wrapper to ordinary phrasing content.
+and converts full-paragraph layout wrappers to ordinary phrasing content.
+For the observed Douban reader layout, a same-book header link inside
+`.page.curr-page > .hd`, sequential footer numbers, and standalone SVGs
+inside the known annotation overlay provide distinct output evidence.
+Linked annotation counters remain in the reading output. A `dfn[splited]`
+wrapper must contain the reader's source-marked offset and length fragments.
 
 ## File map
 
