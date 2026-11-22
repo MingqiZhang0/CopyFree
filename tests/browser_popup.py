@@ -47,7 +47,7 @@ with sync_playwright() as p:
     page.set_content(html)
     page.add_style_tag(content=(root/'popup.css').read_text(encoding='utf-8'))
     page.evaluate(mock)
-    for script in ['extract.js','capture-structure.js','evidence-codec.js','stitch.js','session-backup.js','epub.js','popup.js']:
+    for script in ['extract.js','capture-structure.js','evidence-codec.js','stitch.js','session-backup.js','epub.js','rebuild.js','popup.js']:
         page.add_script_tag(content=(root/script).read_text(encoding='utf-8'))
     page.wait_for_timeout(350)
     assert page.locator('#collector-count').inner_text()=='0 页'

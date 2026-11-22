@@ -292,3 +292,26 @@ observations via a normal update. The 300-page run with the new layer produced
 a 69.19 MB JSON backup. A separate in-memory run on the public Douban trial
 recorded 51 rows, including two exclusion rows, and verified exact backup
 round-trip for the original rows and compressed CSS. No source text was logged.
+
+### Offline rebuild and independent observation audit
+
+Run `python tests/browser_reader_pagination.py`. The zero-size overflow
+wrapper previously dropped the visible positioned child from original rows
+and derived text. The fixture now verifies both. The quote comparison closes
+Chromium, restores its backup in Node and passes only original rows and CSS
+to both the legacy quote-rule model and the new analyzer. It checks original
+equality, the old EPUB heading/TOC, the new blockquote and inline emphasis,
+and source witnesses. The persistent Chromium test uses the same production
+preparation path at 10, 50, 100, 200 and 300 restored pages and exports EPUB.
+
+On Windows Chromium 156.0.8078.4, a public Douban preview was examined at
+1280 × 900. In one synchronous evaluation an independent native childNodes
+walk and Range/CSSOM read observed 52 current-root elements and text nodes.
+The 51 retained rows matched for path, text or tag and attributes, computed
+style, and full rectangle values. One row was explicitly excluded by the
+hidden/outside rule. No mismatches were observed in that selected root.
+Backup round-trip retained the observations. On the same public preview the
+production preparation path rebuilt all four blocks and produced a 6,190
+byte EPUB in memory with zero fallback decisions. This exercise used the
+production collector on a real page. The installed toolbar action and
+authenticated reader remain unverified.

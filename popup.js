@@ -82,6 +82,13 @@ async function saveEbookMetadata(){
  await save({...session,epubMeta});
 }
 
+async function rebuiltOutput(){
+ const rebuilt=await CopyFreeRebuild.prepare(session.pages,CopyFreeCodec.unpack);
+ const result=CopyFreeStitch.merge(rebuilt.pages);
+ result.auditEvents.push(...rebuilt.decisions);
+ return {...result,rebuildDecisions:rebuilt.decisions};
+}
+function rebuildNotice(decisions){return decisions.length?' '+decisions.length+' 页使用已保存的结构。':'';}
 function merged(){return CopyFreeStitch.merge(session?.pages||[]);}
 function selectedBlockPage(){
  const n=session?.pages?.length||0;
@@ -216,21 +223,21 @@ async function recordPage(){
 }
 document.getElementById('record-page').addEventListener('click',()=>handle(recordPage));
 document.getElementById('collector-copy').addEventListener('click',()=>handle(async()=>{
- const text=merged().text;if(!text)throw new Error(T.noText);
- await copy(text);show('\u5df2\u590d\u5236 '+session.pages.length+' \u9875\u5408\u5e76\u6587\u5b57\u3002','ok');
+ const {text,rebuildDecisions}=await rebuiltOutput();if(!text)throw new Error(T.noText);
+ await copy(text);show('\u5df2\u590d\u5236 '+session.pages.length+' \u9875\u5408\u5e76\u6587\u5b57\u3002'+rebuildNotice(rebuildDecisions),'ok');
 }));
 document.getElementById('collector-export').addEventListener('click',()=>handle(async()=>{
- const text=merged().text;if(!text)throw new Error(T.noText);
+ const {text,rebuildDecisions}=await rebuiltOutput();if(!text)throw new Error(T.noText);
  exportTxt(text,(session.title||'CopyFree')+'_Pages_'+session.pages.length);
- show('\u5df2\u5bfc\u51fa '+session.pages.length+' \u9875 TXT\u3002','ok');
+ show('\u5df2\u5bfc\u51fa '+session.pages.length+' \u9875 TXT\u3002'+rebuildNotice(rebuildDecisions),'ok');
 }));
 document.getElementById('collector-epub').addEventListener('click',()=>handle(async()=>{
- const result=merged();if(!result.text)throw new Error(T.noText);
+ const result=await rebuiltOutput();if(!result.text)throw new Error(T.noText);
  await saveEbookMetadata();
  const meta=session.epubMeta||{};
  const title=meta.title||session.bookInfo?.title||defaultBookTitle(session.title||activeTab?.title);
  exportEpub(result,title,meta.author||session.bookInfo?.author||'');
- show('EPUB 已导出。','ok');
+ show('EPUB 已导出。'+rebuildNotice(result.rebuildDecisions),'ok');
 }));
 function noteEbookMetadata(){
  if(!session||!sessionKey||working)return;
@@ -378,7 +385,7 @@ if(diagnosticButton) {
 const auditButton=document.getElementById('collector-audit-report');
 if(auditButton)auditButton.addEventListener('click',()=>handle(async()=>{
   if(!session.pages.length)return;
-  const result=merged();
+  const result=await rebuiltOutput();
   const options={title:session.epubMeta?.title||defaultBookTitle(session.title),
     author:session.epubMeta?.author||'',bookInfo:session.bookInfo||{}};
   const publication=CopyFreeEpub.build(result.blocks,options);
@@ -387,7 +394,9 @@ if(auditButton)auditButton.addEventListener('click',()=>handle(async()=>{
     pages:session.pages.map((p,i)=>({number:i+1,sourceUrl:p.sourceUrl,
       pageEvidence:p.pageEvidence,counts:p.audit?.counts||{},events:p.audit?.events||[],
       captureWarnings:p.reviewWarnings||[]})),
-    seams:result.seams,export:{chapters:publication.chapters,embeddedImages:publication.images,
+    seams:result.seams,reconstruction:result.rebuildDecisions,
+    outputWitnesses:result.blocks.map(block=>block.provenance.map(({page,witness})=>({page,witness}))),
+    export:{chapters:publication.chapters,embeddedImages:publication.images,
       warnings:publication.warnings},unverified:['Logged-in real reading site','EPUBCheck official conformance']};
   const blob=new Blob([JSON.stringify(report,null,2)],{type:'application/json;charset=utf-8'});
   const url=URL.createObjectURL(blob),a=document.createElement('a');

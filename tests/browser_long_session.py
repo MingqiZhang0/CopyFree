@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SIZES = (10, 50, 100, 200, 300)
 URL = 'https://copyfree-storage.test/'
 SCRIPTS = ('capture-structure.js', 'session-store.js', 'evidence-codec.js',
-           'session-backup.js', 'stitch.js', 'epub.js')
+           'session-backup.js', 'stitch.js', 'epub.js', 'rebuild.js')
 
 
 def open_fixture(playwright, profile):
@@ -129,7 +129,9 @@ with TemporaryDirectory(prefix='copyfree-profile-') as profile, sync_playwright(
                   throw new Error('capture evidence changed during backup on page '+(i+1));
               }
               const exportStart = performance.now();
-              const merged = CopyFreeStitch.merge(restored.pages);
+              const rebuilt = await CopyFreeRebuild.prepare(restored.pages, CopyFreeCodec.unpack);
+              if(rebuilt.decisions.length) throw new Error(JSON.stringify(rebuilt.decisions.slice(0, 3)));
+              const merged = CopyFreeStitch.merge(rebuilt.pages);
               const expectedHeadings = Array.from({length:count}, (_,i) => 'Document page '+(i+1));
               const headings = merged.text.split('\n').filter(line => line.startsWith('Document page '));
               if (JSON.stringify(headings) !== JSON.stringify(expectedHeadings))

@@ -101,8 +101,11 @@ function captureStructuredPage(mode) {
   }
   function onScreen(el) {
     if(!el||!el.isConnected||hidden(el))return false;
-    if(styleOf(el)?.style?.display==='contents')return true;
+    const style=styleOf(el)?.style;
+    if(style?.display==='contents')return true;
     const r=el.getBoundingClientRect();
+    // Zero-size layout wrappers can still contain positioned visible children.
+    if((!r.width||!r.height)&&style?.overflowX==='visible'&&style.overflowY==='visible')return true;
     return intersect(r);
   }
   const banned = new Set(['script','style','noscript','template','button','input','textarea','select',
@@ -683,6 +686,13 @@ function captureStructuredPage(mode) {
     if(type===1)childrenOf(node).forEach((child,childIndex)=>observe(child,position,childIndex,depth+1));
   }
   if(root)observe(root,-1,0,0);
+  audit.counts.originalRows=originalEvidence.nodes.length;
+  audit.counts.originalRetained=originalEvidence.nodes.filter(row=>!row.excluded).length;
+  audit.counts.originalUncertain=originalEvidence.nodes.filter(row=>row.visibility?.state==='uncertain').length;
+  for(const row of originalEvidence.nodes)if(row.excluded) {
+    const key='originalExcluded:'+row.excluded;
+    audit.counts[key]=(audit.counts[key]||0)+1;
+  }
   const candidates=[];collect(root,candidates);
   const uncovered=[];
   const scanCoverage=node=>{

@@ -38,6 +38,7 @@
           ...(kind==='list-item'?{listType:block.listType==='ol'?'ol':'ul',
             listGroup:typeof block.listGroup==='string'?block.listGroup:''}:{}),
           ...(source?{source}:{}),
+          ...(Array.isArray(block.witness)?{witness:block.witness}:{}),
           ...(block.contentTree&&typeof block.contentTree==='object'?{contentTree:block.contentTree}:{}),
           ...(typeof page?.sourceUrl==='string'?{sourceUrl:page.sourceUrl}:{}),
           ...(typeof block.originalKind==='string'?{originalKind:block.originalKind}:{}),
@@ -84,6 +85,9 @@
         evidence:'conflicting-explicit-source-ids'};
     }
     const ending=previous.endsMidParagraph,starting=next.startsMidParagraph;
+    if((previous.witness||next.witness)&&(ending===true||starting===true))
+      return {mode:'paragraph',source:'offline-unproven-continuation',uncertain:true,
+        evidence:'clipping-without-matching-source-identity'};
     if(ending===true && starting===true) {
       return {mode:'join',source:'dom-both-sides-clipped',uncertain:true,evidence:'viewport-heuristic'};
     }
@@ -115,6 +119,7 @@
         block.provenance=[{page:i+1,source:block.source||null,
           rawText:typeof block.rawText==='string'?block.rawText:block.text,
           contentTree:block.contentTree||null,
+          ...(block.witness?{witness:block.witness}:{}),
           typography:block.typography||null,classification:block.classification||null}];
       }
       if(result.length) {

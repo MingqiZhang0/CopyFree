@@ -92,3 +92,9 @@ composed subtree. Further work on unavailable frame descendants, closed
 shadow boundaries and generated counter glyphs needs independent browser
 evidence. The historical-derived marker makes the provenance gap explicit
 for sessions predating this layer.
+
+P1-C supports offline reprocessing of an explicit subset from stored evidence.
+Future work can expand acceptance for generated text, nested blocks, and
+media-backed structures without changing the scope of raw collection.
+Continue measuring exclusion boundaries on real reader states, particularly
+frame layout and offscreen wrappers with positioned descendants.

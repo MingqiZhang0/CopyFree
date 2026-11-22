@@ -42,6 +42,7 @@ vm.runInContext(fs.readFileSync(path.join(src,'evidence-codec.js'),'utf8'),conte
 vm.runInContext(fs.readFileSync(path.join(src,'stitch.js'),'utf8'),context);
 vm.runInContext(fs.readFileSync(path.join(src,'session-backup.js'),'utf8'),context);
 vm.runInContext(fs.readFileSync(path.join(src,'epub.js'),'utf8'),context);
+vm.runInContext(fs.readFileSync(path.join(src,'rebuild.js'),'utf8'),context);
 vm.runInContext(fs.readFileSync(path.join(src,'popup.js'),'utf8'),context);
 const wait=()=>new Promise(resolve=>setTimeout(resolve,20));
 async function click(id,type='click'){const fn=getEl(id).listeners[type];assert.equal(typeof fn,'function',id);fn();await wait();}

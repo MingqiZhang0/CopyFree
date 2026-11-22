@@ -169,3 +169,30 @@ updates reject replacement of original observations. Explicit backup recovery
 remains an atomic session replacement. v4 gains an optional strictly validated
 originalEvidence field; imports and loads without it mark the page
 historical-derived. No historical snapshot is reconstructed from blocks.
+
+## Offline reconstruction and coverage accounting
+
+The selected root bounds the original observation contract. Runtime payload
+and browser-derived visibility ranges are stored together as separate fields.
+The audit counts retained and uncertain rows, and groups exclusion stubs by
+rule. A stub represents an excluded branch root, not its descendant count.
+The counts cannot describe unseen descendants, inaccessible shadow/frame
+internals, or original publisher markup. When an overflow-visible wrapper has
+a zero-size box, traversal still evaluates its descendants independently.
+
+Rebuild consumes only original rows, style dictionaries and reader identity.
+It reconstructs supported blocks and inline trees from UTF-16 range slices.
+A witness identifies each contributing raw node and range. Stitch retains
+witnesses by source page, and the export audit exposes the mapping in output
+block order. Rebuilt clipping flags alone do not authorize a seam join.
+Existing matching paragraph IDs and explicit seam overrides still apply.
+
+The popup prepares rebuilt pages on copy and export without a page request.
+It adopts the result only with an exact block text/order match and compatible
+structure. It reapplies matching recorded user overrides. Unsupported or
+divergent pages retain their saved derived representation and emit a reason
+in the export audit and a count in the operation status. The standalone
+analyzer can run with all saved semantic blocks removed. Images, generated
+content and nested document blocks still require their existing derived path.
+IndexedDB now protects evidence properties themselves and uses a separate
+revision snapshot of committed page references when checking normal updates.

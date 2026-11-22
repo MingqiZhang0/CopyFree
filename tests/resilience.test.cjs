@@ -36,7 +36,7 @@ ctx.CopyFreeStore={
  write:async(key,previous,next)=>ctx.chrome.storage.local.set({[key]:next})
 };
 vm.createContext(ctx);
-for(const src of ['extract.js','capture-structure.js','evidence-codec.js','stitch.js','session-backup.js','epub.js','popup.js']){
+for(const src of ['extract.js','capture-structure.js','evidence-codec.js','stitch.js','session-backup.js','epub.js','rebuild.js','popup.js']){
   vm.runInContext(fs.readFileSync(path.join(root,src),'utf8'),ctx);
 }
 const tick=()=>new Promise(resolve=>setTimeout(resolve,25));

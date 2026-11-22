@@ -33,9 +33,10 @@ const CopyFreeStore = (() => {
 
   function freezePageEvidence(page) {
     if(!page.originalEvidence)return;
-    freezeEvidence(page.originalEvidence);
-    freezeEvidence(page.styles);
-    freezeEvidence(page.cssCompressed);
+    for(const key of ['originalEvidence','styles','cssCompressed']){
+      freezeEvidence(page[key]);
+      if(Object.hasOwn(page,key))Object.defineProperty(page,key,{writable:false,configurable:false});
+    }
   }
 
   async function load(key) {
@@ -57,7 +58,7 @@ const CopyFreeStore = (() => {
       freezePageEvidence(page);
       if(!page.originalEvidence)page.evidenceOrigin='historical-derived';
     }
-    revisions.set(rows.result, record.revision);
+    revisions.set(rows.result, {revision:record.revision,pages:[...rows.result]});
     return {...record.metadata, pages: rows.result};
   }
 
@@ -66,7 +67,8 @@ const CopyFreeStore = (() => {
     const tx = db.transaction(['sessions', 'pages'], 'readwrite', {durability: 'strict'});
     const headers = tx.objectStore('sessions');
     const pages = tx.objectStore('pages');
-    const expected = revisions.get(previous.pages) ?? 0;
+    const snapshot = revisions.get(previous.pages);
+    const expected = snapshot?.revision ?? 0;
     const read = headers.get(key);
     let failure;
     read.onsuccess = () => {
@@ -77,7 +79,7 @@ const CopyFreeStore = (() => {
         }
         const {pages: updated, ...metadata} = next;
         for (let i = 0; i < updated.length; i++) {
-          const old=previous.pages[i];
+          const old=(snapshot?.pages||previous.pages)[i];
           if (!replace&&old?.originalEvidence&&(old.originalEvidence!==updated[i].originalEvidence||
               old.styles!==updated[i].styles||old.cssCompressed!==updated[i].cssCompressed))
             throw new Error('不能修改已保存的原始证据');
@@ -95,7 +97,7 @@ const CopyFreeStore = (() => {
       tx.oncomplete = resolve;
     });
     for(const page of next.pages)freezePageEvidence(page);
-    revisions.set(next.pages, expected + 1);
+    revisions.set(next.pages, {revision:expected+1,pages:[...next.pages]});
     // The IndexedDB header is authoritative even for an empty session.
     // Cleanup after commit is best-effort so reopening cannot resurrect old data.
     if (!expected) chrome.storage.local.remove(key).catch(() => {});

@@ -57,7 +57,7 @@ with sync_playwright() as pw:
  <style>h3{font:14px serif}p{font:13.333px serif}.quote{font-size:16px;text-align:center;line-height:32px}</style>
  <div class="page curr-page"><h3>Preview heading</h3>
  <p>Ordinary paragraph supplying the page typography baseline.</p>
- <p class="paragraph center quote">A short quotation</p></div>
+ <p class="paragraph center quote"><em>A short quotation</em></p></div>
  """)
  p.add_script_tag(content=src)
  preview=p.evaluate("captureStructuredPage('screen-strict')")
@@ -67,6 +67,13 @@ with sync_playwright() as pw:
  assert [block['kind'] for block in preview['blocks']]==['heading','paragraph','quote'], [
      block['classification'] for block in preview['blocks']
  ]
+ p.set_content("""<main><p>Control</p><div style="height:0;width:0">
+    <p style="position:absolute;left:20px;top:80px">Visible overflow descendant</p>
+ </div></main>""")
+ p.add_script_tag(content=src)
+ overflow=p.evaluate("captureStructuredPage('screen-strict')")
+ assert 'Visible overflow descendant' in overflow['text'],overflow['text']
+ assert any(n.get('value')=='Visible overflow descendant' for n in overflow['originalEvidence']['nodes'])
  b.close()
 output=artifacts/'copyfree_preview_quote.epub'
 subprocess.run(['node','-e',r"""
@@ -75,10 +82,24 @@ const assert = require('node:assert/strict');
 const backup = require('./session-backup.js');
 const stitch = require('./stitch.js');
 const epub = require('./epub.js');
+const rebuild = require('./rebuild.js');
 const page = {...JSON.parse(fs.readFileSync(0, 'utf8')), createdAt: 1};
 const restored = backup.importJSON(backup.exportJSON({version: 4, pages: [page]}, 'preview')).session;
 assert.deepEqual(restored.pages[0].blocks.map(b => b.contentTree), page.blocks.map(b => b.contentTree));
-const merged = stitch.merge(restored.pages);
+const [saved] = restored.pages;
+const before = JSON.stringify(saved.originalEvidence);
+const legacy = rebuild.analyze(saved.originalEvidence, saved.styles, {reader:true,legacyQuote:true});
+const fresh = rebuild.analyze(saved.originalEvidence, saved.styles, {reader:true});
+assert.equal(legacy.blocks.at(-1).kind,'heading');
+assert.equal(fresh.blocks.at(-1).kind,'quote');
+assert.equal(JSON.stringify(saved.originalEvidence),before);
+const clipped = {...fresh.blocks[1],endsMidParagraph:true};
+assert.equal(stitch.decideSeam(clipped,fresh.blocks[1],{}).source,'offline-unproven-continuation');
+assert.equal(stitch.decideSeam(clipped,fresh.blocks[1],{joinPrevious:'join'}).source,'manual');
+const older = stitch.merge([{blocks:legacy.blocks}]);
+assert.ok(Buffer.from(epub.build(older.blocks,{title:'Legacy quote fixture'}).bytes).includes('A short quotation</a>'));
+const merged = stitch.merge([{blocks:fresh.blocks}]);
+assert.equal(merged.blocks.at(-1).provenance[0].witness.length,1);
 assert.equal(merged.text, page.blocks.map(b => b.text).join('\n'));
 fs.writeFileSync(process.argv[1], epub.build(merged.blocks, {title: 'Preview fixture'}).bytes);
 """,str(output)], input=json.dumps(preview), encoding='utf-8', cwd=root, check=True)
@@ -87,5 +108,6 @@ with ZipFile(output) as archive:
  nav=ElementTree.fromstring(archive.read('OEBPS/nav.xhtml'))
  ns={'x':'http://www.w3.org/1999/xhtml'}
  assert [''.join(e.itertext()) for e in doc.findall('.//x:blockquote/x:p',ns)]==['A short quotation']
+ assert doc.find('.//x:blockquote//x:em',ns) is not None
  assert all('A short quotation' not in ''.join(e.itertext()) for e in nav.findall('.//x:a',ns))
 print('PASS: current page boundary, page IDs, clipped text, loose text, display:contents and explicit closed-shadow uncertainty, public-preview quote and EPUB navigation')
