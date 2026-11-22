@@ -25,3 +25,4 @@ coverage/
 dist/
 
 .epubcheck-local/
+private-validation/

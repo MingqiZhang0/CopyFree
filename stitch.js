@@ -137,7 +137,137 @@
     }
     return {...node,children:(node.children||[]).map(child=>trimTreePrefix(child,state))};
   }
-  function decideSeam(previous,next,page,previousPage) {
+  // The reader's paragraph-level data-offset is layout geometry. Only word
+  // spans inside a split paragraph carry the textual coordinates used here.
+  const decimal = value => typeof value==='string'&&/^\d+$/.test(value)&&
+    Number.isSafeInteger(Number(value))?Number(value):null;
+  const attrsOf = row => Object.fromEntries(row?.attributes||[]);
+  const sameAttrs = (left,right) => Object.keys(left||{}).length===Object.keys(right||{}).length&&
+    Object.entries(left||{}).every(([key,value])=>right?.[key]===value);
+  function doubanPage(page,book) {
+    const rows=page.originalEvidence?.nodes;
+    if(!book||!rows?.length)return null;
+    const children=rows.map(()=>[]);
+    const paragraphs=new Map();
+    let markers=0;
+    for(const [index,row] of rows.entries()){
+      if(row.parent>=0)children[row.parent]?.push(index);
+      if(row.type!==1)continue;
+      const attrs=attrsOf(row);
+      if(currentBox({attrs}))markers++;
+      if(row.name==='p'&&attrs['data-pid']){
+        const pid=attrs['data-pid'];
+        paragraphs.set(pid,paragraphs.has(pid)?null:index);
+      }
+    }
+    const root=rows[0],attrs=attrsOf(root);
+    const pagination=decimal(attrs['data-pagination']);
+    if(markers!==1||root.name!=='div'||root.parent!==-1||root.excluded||
+       !currentBox({attrs})||pagination===null)return null;
+    return {rows,children,paragraphs,pagination};
+  }
+
+  function doubanFragment(block,observed) {
+    const {source,contentTree:tree}=block;
+    const attrs=source?.attrs;
+    const pid=attrs?.['data-pid'];
+    if(!/^\d+$/.test(pid||'')||source.tag!=='p'||tree?.tag!=='p'||
+       !hasClass(source,'paragraph')||hasClass(source,'quote')||
+       !sameAttrs(attrs,tree.attrs)||attrs.id||attrs.name||attrs.role)
+      return {issue:'invalid-paragraph-identity-or-structure'};
+    const {rows,children,paragraphs,pagination}=observed;
+    const index=paragraphs.get(pid),raw=rows[index];
+    const scope=source.ancestors?.find(currentBox);
+    if(!raw||raw.excluded||!sameAttrs(attrs,attrsOf(raw))||
+       decimal(scope?.attrs?.['data-pagination'])!==pagination)
+      return {issue:'ambiguous-or-conflicting-original-paragraph'};
+    const chain=[];
+    for(let i=raw.parent;i>=0;i=rows[i].parent)chain.push(i);
+    if(chain.at(-1)!==0||chain.some(i=>rows[i].excluded||rows[i].name!=='div')||
+       !chain.some(i=>hasClass({attrs:attrsOf(rows[i])},'content')))
+      return {issue:'unexpected-paragraph-scope'};
+    const chapters=new Set([source.chapterId,...[index,...chain].map(i=>
+      attrsOf(rows[i])['data-chapter-id'])].filter(Boolean));
+    if(chapters.size>1)return {issue:'conflicting-original-chapter'};
+    const chapter=chapters.values().next().value;
+    const visible = i => rows[i].excluded?'':
+      (rows[i].visibility?.ranges||[]).map(([a,b])=>rows[i].value.slice(a,b)).join('');
+    const wrapper = node => node?.tag==='dfn'&&sameAttrs(node.attrs,{splited:''});
+    const word = node => node?.tag==='span'&&hasClass(node,'word')&&
+      Object.keys(node.attrs).every(key=>['class','data-offset','data-length'].includes(key));
+    const plain = row => !row.pseudo?.length&&!row.omitted?.length;
+    const original=children[index].filter(i=>rows[i].type!==3||visible(i));
+    const split=original[0];
+    if(!plain(raw)||original.length!==1||rows[split].excluded||!plain(rows[split])||
+       !wrapper({tag:rows[split].name,attrs:attrsOf(rows[split])})||
+       tree.children?.length!==1||!wrapper(tree.children[0]))
+      return {issue:'unsupported-split-wrapper'};
+    const tokens=[];
+    for(const i of children[split]){
+      const row=rows[i];
+      const token={tag:row.name,attrs:attrsOf(row)};
+      if(row.excluded==='hidden-or-outside'||row.type===3&&!visible(i))continue;
+      if(!word(token)||!plain(row)||children[i].some(j=>rows[j].type!==3))
+        return {issue:'unsupported-word-content'};
+      if(row.excluded)continue;
+      const value=children[i].map(visible).join('');
+      if(value)tokens.push({...token,value});
+    }
+    const derived=tree.children[0].children?.filter(node=>!word(node)||node.children?.length!==0);
+    if(!tokens.length||derived?.length!==tokens.length)return {issue:'word-count-mismatch'};
+    let start,end;
+    const text=[];
+    for(const [i,token] of tokens.entries()){
+      const node=derived[i];
+      const offset=decimal(token.attrs['data-offset']),length=decimal(token.attrs['data-length']);
+      if(!word(node)||!sameAttrs(token.attrs,node.attrs)||
+         !node.children?.every(child=>child.type==='text')||
+         node.children.map(child=>child.text).join('')!==token.value)
+        return {issue:'derived-word-mismatch'};
+      if(offset===null||length!==token.value.length||!Number.isSafeInteger(offset+length)||
+         (i&&offset!==end))return {issue:'invalid-word-interval'};
+      start??=offset;
+      end=offset+length;
+      text.push(token.value);
+    }
+    if(text.join('')!==block.text)return {issue:'block-text-mismatch'};
+    return {pid,start,end,tokens:tokens.length,...(chapter?{chapter}:{})};
+  }
+
+  function doubanSeam(left,right,page,previousPage,context) {
+    if(!context||(!context.leftBook&&!context.rightBook))return null;
+    const {leftBook,rightBook,leftPage,rightPage}=context;
+    if(!leftPage&&!rightPage&&!previousPage?.originalEvidence&&!page?.originalEvidence)return null;
+    const bookMatch=Boolean(leftBook&&leftBook===rightBook&&page.sourceUrl===previousPage.sourceUrl);
+    const previous=leftPage?doubanFragment(left,leftPage):{issue:'missing-current-page'};
+    const next=rightPage?doubanFragment(right,rightPage):{issue:'missing-current-page'};
+    const pidMatch=previous.pid&&next.pid?previous.pid===next.pid:null;
+    const douban={bookMatch,pidMatch,pagination:[leftPage?.pagination??null,rightPage?.pagination??null],
+      previous,next};
+    const decision=(state,evidence)=>({mode:state==='PROVEN_JOIN'?'join':'paragraph',
+      source:'douban-paragraph-offset',uncertain:state==='REVIEW',state,evidence,douban});
+    if(!bookMatch)return decision('PROVEN_SEPARATE','reader-or-book-conflict');
+    if(!leftPage||!rightPage||rightPage.pagination!==leftPage.pagination+1||
+       context.repeated)return decision('REVIEW','unverified-physical-page-sequence');
+    if(previous.issue||next.issue)return decision('REVIEW','unverified-word-interval');
+    if(previous.chapter&&next.chapter&&previous.chapter!==next.chapter)
+      return decision('PROVEN_SEPARATE','different-original-chapters');
+    if(!pidMatch)return decision('PROVEN_SEPARATE','different-reader-paragraphs');
+    if(previous.end!==next.start)return decision('REVIEW','noncontiguous-paragraph-offsets');
+    if(left.contentTree.visual?.direction!==right.contentTree.visual?.direction||
+       left.contentTree.visual?.writingMode!==right.contentTree.visual?.writingMode||
+       attrsDifferForRendering(left.contentTree.attrs,right.contentTree.attrs))
+      return decision('REVIEW','conflicting-paragraph-presentation');
+    return decision('PROVEN_JOIN','douban-proven-paragraph-offset');
+  }
+
+  function attrsDifferForRendering(left,right) {
+    const layout=new Set(['data-offset','data-height','style']);
+    return !sameAttrs(Object.fromEntries(Object.entries(left).filter(([key])=>!layout.has(key))),
+      Object.fromEntries(Object.entries(right).filter(([key])=>!layout.has(key))));
+  }
+
+  function decideSeam(previous,next,page,previousPage,context) {
     if(page?.joinPrevious==='join'||page?.joinPrevious==='paragraph') {
       return {mode:page.joinPrevious,source:'manual',uncertain:false,evidence:'user-override'};
     }
@@ -154,6 +284,13 @@
       }
       const proof=rangeSeam(previous,next,page,previousPage);
       if(proof&&(!id1||!id2||id1===id2))return proof;
+      const readerProof=(!id1||!id2||id1===id2)&&doubanSeam(context?.leftBlock||previous,next,page,previousPage,context);
+      if(readerProof?.mode==='join'&&context.leftBlock.contentTree?.attrs!==previous.contentTree?.attrs&&
+         (!previous.contentTree||previous.contentTree.tag!=='p'||
+          attrsDifferForRendering(previous.contentTree.attrs||{},context.leftBlock.contentTree.attrs)))
+        return {...readerProof,mode:'paragraph',state:'REVIEW',uncertain:true,
+          evidence:'incompatible-previous-join'};
+      if(readerProof)return readerProof;
       if(id1&&id2&&id1===id2) {
         const matching=boundaryOverlap(previous.text,next.text);
         if(matching) {
@@ -271,6 +408,14 @@
     const pages=Array.isArray(rawPages)?rawPages:[];
     const blocks=pages.map(blocksOf), exclusions=[],reviews=[];
     const books=pages.map(doubanBook);
+    const observedPages=pages.map((page,i)=>doubanPage(page,books[i]));
+    const pageCounts=new Map();
+    const pageKeys=observedPages.map((observed,i)=>{
+      if(!observed)return null;
+      const key=JSON.stringify([books[i],observed.pagination]);
+      pageCounts.set(key,(pageCounts.get(key)||0)+1);
+      return key;
+    });
     const readerRoles=blocks.map((items,i)=>items.map(block=>doubanRole(block,books[i])));
     const knownPageAnchorReferenced=blocks.some(items=>items.some(block=>{
       function references(node) {
@@ -292,7 +437,7 @@
           match.source?.chapterId===block.source?.chapterId&&matchRole(match);
       });
     }
-    let pagesUsed=0,previousPage=null,previousIndex=-1,previousTailExcluded=false;
+    let pagesUsed=0,previousPage=null,previousIndex=-1,previousTailExcluded=false,previousTail=null;
     for(let i=0;i<pages.length;i++) {
       const page=pages[i];
       const next=blocks[i].filter((block,index)=>{
@@ -344,6 +489,7 @@
       });
       if(!next.length) continue;
       const tailExcluded=next.at(-1)!==blocks[i].at(-1);
+      const tail={...next.at(-1)};
       pagesUsed++;
       const hasLiveEvidence=page.originalEvidence?.nodes?.some(row=>row.liveNode)===true;
       for(const block of next) {
@@ -358,9 +504,13 @@
       }
       if(result.length&&previousIndex===i-1) {
         const old=result[result.length-1], first=next[0];
-        let decision=decideSeam(old,first,page,previousPage);
+        let decision=decideSeam(old,first,page,previousPage,{
+          leftBlock:previousTail,leftBook:books[i-1],rightBook:books[i],
+          leftPage:observedPages[i-1],rightPage:observedPages[i],
+          repeated:pageCounts.get(pageKeys[i-1])>1||pageCounts.get(pageKeys[i])>1
+        });
         if((previousTailExcluded||first!==blocks[i][0])&&decision.source!=='manual'&&
-           decision.evidence!=='same-observed-node-and-utf16-ranges'&&
+           decision.evidence!=='same-observed-node-and-utf16-ranges'&&decision.source!=='douban-paragraph-offset'&&
            old.kind==='paragraph'&&first.kind==='paragraph')
           decision={mode:'paragraph',source:'unverified-after-pagination-cleanup',uncertain:true,
             evidence:'no-proven-contiguous-source-range'};
@@ -393,7 +543,7 @@
               ...(first.contentTree.children||[])]};
           } else delete old.contentTree;
           if(Array.isArray(old.inline) && Array.isArray(first.inline)) {
-            old.inline.push(...first.inline);
+            old.inline=[...old.inline,...first.inline];
           } else {
             delete old.inline; // Never emit mismatched markup.
           }
@@ -404,6 +554,7 @@
       previousPage=page;
       previousIndex=i;
       previousTailExcluded=tailExcluded;
+      previousTail=tail;
     }
     return {text:result.map(block=>block.text).join('\n'),blocks:result,pages:pagesUsed,seams,
       auditEvents:[...pages.flatMap((p,i)=>(p.audit?.events||[]).map(e=>({page:i+1,...e}))),

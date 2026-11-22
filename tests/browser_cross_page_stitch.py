@@ -93,5 +93,42 @@ with sync_playwright() as p:
             (await CopyFreeRebuild.prepare(samples, async page => page.styles)).pages)""")
         assert result['text'] == 'ABCDEFGH\nIJKLMNOP', result['seams']
         assert result['seams'][0]['uncertain'] or not replace
+    page.route('https://read.douban.com/reader/ebook/17/', lambda route: route.fulfill(
+        content_type='text/html', body='<main></main>'))
+    page.goto('https://read.douban.com/reader/ebook/17/')
+    for script in ('capture-structure.js', 'rebuild.js', 'stitch.js', 'epub.js', 'session-backup.js'):
+        page.add_script_tag(path=root / script)
+    exported = page.evaluate("""async () => {
+        const record = async (pagination, pid, offset, text) => {
+            const word = '<span class="word" data-offset="'+offset+'" data-length="'+text.length+'">'+text+'</span>';
+            document.querySelector('main').innerHTML = '<div class="page curr-page" data-pagination="'+
+                pagination+'"><div class="bd"><div class="content"><p class="paragraph left" data-pid="'+
+                pid+'"><dfn splited>'+word+'</dfn></p></div></div></div>';
+            return {...await captureStructuredPage('screen-strict'), sourceUrl:location.href};
+        };
+        const left = await record(2,'71',0,'甲𠀀；');
+        const right = await record(3,'71',4,'乙');
+        async function merge(pages) {
+            const raw = CopyFreeBackup.exportJSON({version:4,pages}, 'fixture');
+            const restored = CopyFreeBackup.importJSON(raw).session.pages;
+            const prepared = await CopyFreeRebuild.prepare(restored, async page => page.styles);
+            return CopyFreeStitch.merge(prepared.pages);
+        }
+        const result = await merge([left,right]);
+        if (result.seams[0]?.state !== 'PROVEN_JOIN' || result.text !== '甲𠀀；乙')
+            throw Error(JSON.stringify(result.seams));
+        const rejects = [await record(3,'71',5,'乙'), await record(4,'71',4,'乙'),
+            await record(3,'72',4,'乙'), {...right,joinPrevious:'paragraph'}];
+        for(const next of rejects)
+            if ((await merge([left,next])).text !== '甲𠀀；\\n乙') throw Error('Unexpected join');
+        return Array.from(CopyFreeEpub.build(result.blocks,{title:'Cross-DOM fixture'}).bytes);
+    }""")
+    (artifacts / 'copyfree_douban_offsets.epub').write_bytes(bytes(exported))
+    with ZipFile(artifacts / 'copyfree_douban_offsets.epub') as book:
+        chapter = ET.fromstring(book.read('OEBPS/chapter-001.xhtml'))
+        paragraphs = chapter.findall('.//{http://www.w3.org/1999/xhtml}p')
+        assert [''.join(node.itertext()) for node in paragraphs] == ['甲𠀀；乙']
     browser.close()
+print('PASS: Douban-shaped Chromium DOM replacement, backup, rebuild, seam guards and EPUB')
+
 print('PASS: reflow of inline text and abstention for recreated DOM with unverified offsets')
