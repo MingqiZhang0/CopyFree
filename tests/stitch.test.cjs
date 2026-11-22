@@ -180,3 +180,17 @@ markedPage.blocks.push({kind:'paragraph',text:'42',source:{attrs:{role:'doc-page
 const cleaned=merge([markedPage,multiRight]);
 assert.equal(cleaned.text,'窗外蝴蝶飞过。');
 assert.ok(cleaned.auditEvents.some(event=>event.detail==='print-page-number'));
+
+const {build}=require('../epub.js');
+for(const rightWeight of [700,400]){
+ const weightedPages=[observed('BoldText',0,4),observed('BoldText',4,8)];
+ weightedPages[0].blocks[0].contentTree.visual={fontWeight:700};
+ weightedPages[1].blocks[0].contentTree.visual={fontWeight:rightWeight};
+ const before=structuredClone(weightedPages);
+ const joined=merge(weightedPages);
+ assert.equal(joined.seams[0].source,'same-live-node-contiguous');
+ const output=Buffer.from(build(joined.blocks,{title:'Weighted join'}).bytes).toString();
+ const right=rightWeight===700?'Text':'<span style="font-weight:400">Text</span>';
+ assert.ok(output.includes('<p style="font-weight:700">Bold'+right+'</p>'));
+ assert.deepEqual(weightedPages,before);
+}

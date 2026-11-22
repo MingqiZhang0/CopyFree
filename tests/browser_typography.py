@@ -4,7 +4,7 @@ This tests our synthetic DOM, NOT a logged-in Douban page or original publisher 
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 from browser_support import launch_chromium, artifacts
-import json,subprocess,zipfile,xml.etree.ElementTree as ET
+import json,os,subprocess,zipfile,xml.etree.ElementTree as ET
 root=Path(__file__).resolve().parents[1]
 source=(root/'extract.js').read_text(encoding='utf-8')
 site_rule=next(line for line in source.splitlines() if line.strip().startswith('const isReader = '))
@@ -108,5 +108,31 @@ process.stdout.write(JSON.stringify({backupBytes:backup.length,chapters:epub.cha
   spans=doc.findall('.//x:span',x)
   assert any('font-size' in e.attrib.get('style','') for e in spans),'nested font-size missing'
   assert len(doc.findall('.//x:p',x))>=6
+ with zipfile.ZipFile(artifacts/'copyfree_v19_typography_test.epub') as z:
+  css=z.read('OEBPS/styles.css').decode()
+ node_weight_env=dict(os.environ,COPYFREE_TEST_ARTIFACTS=str(artifacts))
+ weight_epub=artifacts/'copyfree-font-weight.epub'
+ if not weight_epub.exists():
+  subprocess.run(['node',str(root/'tests'/'epub.test.cjs')],env=node_weight_env,check=True)
+ with zipfile.ZipFile(weight_epub) as z:
+  browser=launch_chromium(playwright)
+  page=browser.new_page()
+  for chapter in ('chapter-001.xhtml','chapter-002.xhtml'):
+   html=z.read('OEBPS/'+chapter).decode()
+   page.route('https://weights.test/**',lambda route: route.fulfill(
+    content_type='text/css' if route.request.url.endswith('.css') else 'application/xhtml+xml',
+    body=css if route.request.url.endswith('.css') else html))
+   page.goto('https://weights.test/'+chapter)
+   if chapter=='chapter-001.xhtml':
+    assert page.locator('main p').evaluate_all(
+     'ps => ps.map(p => getComputedStyle(p).fontWeight)')==['700','400','400','700']
+    assert page.locator('main p span, main strong').evaluate_all(
+     'nodes => nodes.map(n => getComputedStyle(n).fontWeight)')==['700','400']
+   else:
+    assert page.locator('main h2, main h2 span').evaluate_all(
+     'nodes => nodes.map(n => getComputedStyle(n).fontWeight)')==['400','700']
+   page.unroute_all()
+  browser.close()
+ print('PASS: Chromium computed weights for plain, whole, mixed, reset and heading fixtures')
  print('PASS: Chromium 5 CSS-only heading recoveries, no bold-body false positives, font scaling, nested-span font size, DOM evidence, JSON round-trip, EPUB XHTML and TOC')
  print(json.dumps(details,ensure_ascii=False))

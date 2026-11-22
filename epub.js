@@ -125,9 +125,17 @@
     for(let i=opened.length-1;i>=0;i--)result+=opened[i].startsWith('size:')?'</span>':`</${opened[i]}>`;
     return result;
   }
+  function fontWeight(value) {
+    return typeof value==='number'&&Number.isFinite(value)&&value>=1&&value<=1000 ? value : null;
+  }
+  function blockWeight(block) {
+    return fontWeight(block.typography?.container?.fontWeight)??fontWeight(block.contentTree?.visual?.fontWeight);
+  }
   function blockStyle(block) {
     const container=block.typography?.container||{},dominant=block.typography?.dominant||{};
     const attrs=[];
+    const weight=blockWeight(block);
+    if(weight!==null&&weight!==(block.kind==='heading'?700:400))attrs.push('font-weight:'+weight);
     const align=container.textAlign;
     if(align==='center'||align==='right')attrs.push('text-align:'+align);
     if(block.kind==='paragraph'&&(container.textIndentPx===0 ||
@@ -179,7 +187,8 @@
     if(!url)context.resources.warnings.push({code:'unresolved-or-unsafe-link',detail:href.slice(0,160)});
     return url;
   }
-  function epubStyle(node,parent=null,baseline=16,layoutWrapper=false) {
+  function epubStyle(node,parent=null,baseline=16,layoutWrapper=false,
+      defaultWeight=fontWeight(parent?.visual?.fontWeight)??400) {
     const s=node.visual||{},base=parent?.visual||{};
     const out=[];
     const childFont=Number(s.fontSizePx),parentFont=Number(base.fontSizePx)||baseline;
@@ -187,8 +196,8 @@
       const ratio=childFont/parentFont;
       if(ratio>=.45&&ratio<=3)out.push('font-size:'+ratio.toFixed(3)+'em');
     }
-    if(Number(s.fontWeight)>=600&&Number(s.fontWeight)>=(Number(base.fontWeight)||400)+100)
-      out.push('font-weight:700');
+    const weight=fontWeight(s.fontWeight);
+    if(weight!==null&&weight!==defaultWeight)out.push('font-weight:'+weight);
     if(s.fontStyle==='italic'&&base.fontStyle!=='italic')out.push('font-style:italic');
     if(s.backgroundColor&&isSafeColor(s.backgroundColor)&&
        !['transparent','rgba(0, 0, 0, 0)'].includes(s.backgroundColor)&&
@@ -295,15 +304,20 @@
       (lengths.filter(length=>length>=1&&length<=4).length>=lengths.length*.8&&
        lengths.every(length=>length<=16)&&/[，。！？、；,.!?;]/u.test(structureText(node)));
   }
-  function renderTreeNode(node,context,parent=null) {
+  function renderTreeNode(node,context,parent=null,inheritedWeight=400) {
     if(!node)return '';
     if(node.type==='text')return fragment(node.text);
     if(node.type==='generated')return '<span class="css-generated">'+fragment(node.text)+'</span>';
     if(node.type!=='element')return '';
     const t=node.tag,attrs=node.attrs||{};
     const wrapper=paragraphWrapper(node,parent,context);
+    const safeTag=!wrapper&&semanticTags.has(t)?t:'span';
+    // XHTML applies bolder to emphasis tags and bold to table headers.
+    const defaultWeight=safeTag==='th'?700:['b','strong'].includes(safeTag) ?
+      (inheritedWeight<350?400:inheritedWeight<550?700:inheritedWeight<900?900:inheritedWeight) :
+      inheritedWeight;
     const style=epubStyle(wrapper?{...node,visual:{...node.visual,fontStyle:parent.visual?.fontStyle}}:node,
-      parent,context.baseline,wrapper);
+      parent,context.baseline,wrapper,defaultWeight);
     if(['img','canvas','svg'].includes(t)) {
       const alt=node.media?.alt||'[图像]';
       const image=registerImage(node,context.resources);
@@ -315,7 +329,6 @@
     if(t==='br')return '<br/>';
     if(t==='hr')return '<hr/>';
     if(t==='wbr')return '<wbr/>';
-    const safeTag=!wrapper&&semanticTags.has(t)?t:'span';
     let a=anchorAttr(node,context);
     if(safeTag==='a') {
       const href=resolveLink(attrs.href,context);
@@ -352,7 +365,8 @@
         if(ids.length)a+=' '+name+'="'+ids.join(' ')+'"';
       }
     }
-    const children=(node.children||[]).map(child=>renderTreeNode(child,context,node)).join('');
+    const weight=fontWeight(node.visual?.fontWeight)??defaultWeight;
+    const children=(node.children||[]).map(child=>renderTreeNode(child,context,node,weight)).join('');
     if(!a&&!style&&(wrapper||neutralSpan(node,parent,context.baseline)))return children;
     // tbody/thead/tr/caption are retained within real XHTML tables.
     return '<'+safeTag+a+style+'>'+children+'</'+safeTag+'>';
@@ -402,13 +416,14 @@
     const own={...context,ownIds:context.blockIds.get(block),baseUrl:block.sourceUrl||'',
       readerWrapperParents:new WeakMap()};
     const anchor=anchorAttr(tree,own);
-    if(block.kind==='pre')return '<pre'+anchor+'>'+fragment(block.text)+'</pre>';
+    if(block.kind==='pre')return '<pre'+anchor+blockStyle(block)+'>'+fragment(block.text)+'</pre>';
     if(block.kind==='table'&&tree.tag==='table')return renderTreeNode(tree,own);
     if(block.kind==='figure')return tree.tag==='figure'?renderTreeNode(tree,own):'<figure>'+renderTreeNode(tree,own)+'</figure>';
-    const inner=(tree.children||[]).map(node=>renderTreeNode(node,own,tree)).join('');
+    const weight=blockWeight(block)??(block.kind==='heading'?700:400);
+    const inner=(tree.children||[]).map(node=>renderTreeNode(node,own,tree,weight)).join('');
     const blockClass=blockStyle(block);
-    if(block.kind==='table')return '<table'+anchor+'>'+inner+'</table>';
-    if(block.kind==='list-item')return '<li'+anchor+'>'+inner+'</li>';
+    if(block.kind==='table')return '<table'+anchor+blockClass+'>'+inner+'</table>';
+    if(block.kind==='list-item')return '<li'+anchor+blockClass+'>'+inner+'</li>';
     if(block.kind==='heading')return anchor?'<span'+anchor+'>'+inner+'</span>':inner;
     if(block.kind==='paragraph'&&anchor&&
        (tree.attrs?.role==='doc-footnote'||tree.attrs?.['epub:type']==='footnote'))
@@ -444,13 +459,13 @@
           const origin=block.source?.ancestors?.find(ancestor=>ancestor.tag===type);
           closeList();html+='<'+type+(type==='ol'?listStart(origin?.attrs):'')+'>';list=type;listGroup=group;
         }
-        html+=structured!==null?body:`<li>${body}</li>`;
+        html+=structured!==null?body:`<li${blockStyle(block)}>${body}</li>`;
         continue;
       }
       closeList();
       if(block.kind==='quote') {
         if(!quote){html+='<blockquote>';quote=true;}
-        html+=structured!==null?body:`<p>${body}</p>`;
+        html+=structured!==null?body:`<p${blockStyle(block)}>${body}</p>`;
         continue;
       }
       closeQuote();
@@ -461,7 +476,7 @@
         headings.push({id,level,title:block.text.trim().replace(/\s+/g,' ').slice(0,160)});
         html+=`<h${level} id="${id}"${blockStyle(block)}>${body}</h${level}>`;
       } else if(block.kind==='pre') {
-        html+=structured!==null?structured:`<pre>${escapeXml(block.text)}</pre>`;
+        html+=structured!==null?structured:`<pre${blockStyle(block)}>${escapeXml(block.text)}</pre>`;
       } else if(block.kind==='table'||block.kind==='figure') {
         html+=structured!==null?structured:`<p class="media-fallback">${fragment(block.text)}</p>`;
       } else {

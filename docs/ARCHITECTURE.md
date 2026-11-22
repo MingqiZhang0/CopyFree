@@ -30,6 +30,12 @@ block indices and source witnesses. After an exclusion exposes a new boundary,
 joining requires the same live source range evidence or a manual seam decision.
 The XHTML renderer unwraps attribute-free spans with no exported style
 and converts full-paragraph layout wrappers to ordinary phrasing content.
+EPUB projects a block's observed container weight, falling back to the
+content-tree root when offline reconstruction supplies only a tree. It
+compares inline weights with the XHTML cascade, including bold semantic
+elements, so a child can restore normal weight inside a bold paragraph.
+The projection uses finite numeric CSS weights from 1 through 1000 and
+leaves dominant font weight out of the block-wide decision.
 For the observed Douban reader layout, a same-book header link inside
 `.page.curr-page > .hd`, sequential footer numbers, and standalone SVGs
 inside the known annotation overlay provide distinct output evidence.

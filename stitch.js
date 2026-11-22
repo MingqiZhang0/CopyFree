@@ -539,8 +539,15 @@
           old.provenance.push(...first.provenance);
           if(old.contentTree?.type==='element'&&first.contentTree?.type==='element'&&
              ['p','div','span'].includes(old.contentTree.tag)&&['p','div','span'].includes(first.contentTree.tag)) {
-            old.contentTree={...old.contentTree,children:[...(old.contentTree.children||[]),
-              ...(first.contentTree.children||[])]};
+            const rightChildren=first.contentTree.children||[];
+            const leftWeight=old.typography?.container?.fontWeight??old.contentTree.visual?.fontWeight;
+            const rightWeight=first.typography?.container?.fontWeight??first.contentTree.visual?.fontWeight;
+            // Text leaves have no visual fields. Preserve the removed right root's
+            // weight around its bare text when it differs from the surviving root.
+            const parts=rightWeight!==leftWeight&&typeof rightWeight==='number'&&rightWeight>=1&&rightWeight<=1000 ?
+              rightChildren.map(child=>child.type==='text'||child.type==='generated'?
+                {type:'element',tag:'span',visual:{fontWeight:rightWeight},children:[child]}:child) : rightChildren;
+            old.contentTree={...old.contentTree,children:[...(old.contentTree.children||[]),...parts]};
           } else delete old.contentTree;
           if(Array.isArray(old.inline) && Array.isArray(first.inline)) {
             old.inline=[...old.inline,...first.inline];

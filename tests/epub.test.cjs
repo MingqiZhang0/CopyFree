@@ -62,7 +62,7 @@ const renderParagraph=(children,text,sourceUrl=readerUrl)=>build([{
   provenance:[{page:1},{page:2}],originalEvidence:{nodes:[]},
   contentTree:element('p',children,{}, {whiteSpace:'normal',fontStyle:'normal'}),
 }],{title:'Joined reader fragments'});
-const chapterText=book=>Buffer.from(book.bytes).toString('utf8').match(/<body[^>]*>[\s\S]*?<\/body>/g)[0];
+const chapterText=book=>Buffer.from(book.bytes).toString('utf8').match(/<body[^>]*><main>[\s\S]*?<\/body>/g).join('');
 const first=['甲🚀','e\u0301，'];
 const second=[' Ｂ  字\u00a0','\n English。'];
 const third=['再  一','\n段。'];
@@ -103,3 +103,60 @@ assert.deepEqual(input,snapshot);
 if(process.env.COPYFREE_TEST_ARTIFACTS)
   fs.writeFileSync(path.join(process.env.COPYFREE_TEST_ARTIFACTS,'copyfree-joined-wrappers.epub'),three.bytes);
 console.log('PASS: joined reader wrappers, whitespace, Unicode, source guards and immutable evidence.');
+
+const weighted = (text, weight, children, kind='paragraph', dominant=weight) => ({
+  ...b(kind,text), level:2,
+  typography:{container:{fontWeight:weight},dominant:{fontWeight:dominant}},
+  ...(children && {contentTree:element(kind==='heading'?'h2':'p',children,{class:'bold'},{fontWeight:weight})}),
+});
+const weightFixtures = [
+  weighted('Whole',700),
+  weighted('Plain',400,[literal('Plain')], 'paragraph',700),
+  weighted('BeforeFocusAfter',400,[literal('Before'),
+    element('span',[literal('Focus')],{},{fontWeight:700,fontSizePx:24}),literal('After')],'paragraph',700),
+  weighted('BoldNormalBold',700,[literal('Bold'),
+    element('strong',[literal('Normal')],{},{fontWeight:400}),literal('Bold')]),
+  weighted('Heading',400,[element('span',[literal('Heading')],{},{fontWeight:700,fontSizePx:24})],'heading'),
+  weighted('Medium',500),
+  weighted('Heavy',900),
+  ...[null,-1,Infinity,'700; color:red',1001,{},[]].map(weight=>weighted('Unsafe',weight)),
+  {...b('paragraph','Historical'),typography:null},
+];
+const weightsBefore=structuredClone(weightFixtures);
+const weightBook=build(weightFixtures,{title:'Weight projection'});
+const weightBody=chapterText(weightBook);
+assert.match(weightBody,/<p style="font-weight:700">Whole<\/p>/);
+assert.match(weightBody,/<p>Plain<\/p>/);
+assert.match(weightBody,/<p>Before<span style="font-size:1\.500em;font-weight:700">Focus<\/span>After<\/p>/);
+assert.match(weightBody,/<p style="font-weight:700">Bold<strong style="font-weight:400">Normal<\/strong>Bold<\/p>/);
+assert.match(weightBody,/<h2 id="heading-1" style="font-weight:400"><span style="font-size:1\.500em;font-weight:700">Heading<\/span><\/h2>/);
+assert.match(weightBody,/<p style="font-weight:500">Medium<\/p><p style="font-weight:900">Heavy<\/p>/);
+assert.equal((weightBody.match(/<p>Unsafe<\/p>/g)||[]).length,7);
+assert.match(weightBody,/<p>Historical<\/p>/);
+assert.deepEqual(weightFixtures,weightsBefore);
+const weightedLayout=weighted('OneTwo',700,[
+  layoutSplit(0,['One','Two'],{fontWeight:700}),
+]);
+weightedLayout.sourceUrl=readerUrl;
+weightedLayout.contentTree.children[0].children.forEach(child=>child.visual={fontWeight:700});
+assert.match(chapterText(build([weightedLayout])),/<p style="font-weight:700">OneTwo<\/p>/);
+const weightTags=['strong','b','em','sub','sup'];
+const weightedNote=weighted('ABCDE字zì1',400,[
+  ...weightTags.map((tag,i)=>element(tag,[literal('ABCDE'[i])],{},{fontWeight:600})),
+  element('ruby',[literal('字'),element('rt',[literal('zì')])],{},{fontWeight:800}),
+  element('a',[literal('1')],{href:'#weighted-note',role:'doc-noteref'},{fontWeight:500}),
+]);
+const noteTarget=weighted('Note',400,[literal('Note')]);
+noteTarget.contentTree.attrs={id:'weighted-note',role:'doc-footnote'};
+const noteBody=chapterText(build([weightedNote,noteTarget]));
+for(const tag of weightTags)assert.ok(noteBody.includes('<'+tag+' style="font-weight:600">'));
+assert.match(noteBody,/<ruby style="font-weight:800">字<rt>zì<\/rt><\/ruby>/u);
+assert.match(noteBody,/<a href="#(cf-id-\d+)" epub:type="noteref" style="font-weight:500">1<\/a><\/p><aside epub:type="footnote" id="\1"><p>Note<\/p><\/aside>/);
+if(process.env.COPYFREE_TEST_ARTIFACTS){
+  const directory=process.env.COPYFREE_TEST_ARTIFACTS;
+  fs.writeFileSync(path.join(directory,'copyfree-font-weight.epub'),weightBook.bytes);
+  fs.writeFileSync(path.join(directory,'copyfree-whole-weight.epub'),
+    build([weightFixtures[0]],{title:'Whole paragraph weight'}).bytes);
+  fs.writeFileSync(path.join(directory,'copyfree-mixed-weight.epub'),
+    build(weightFixtures.slice(2,4),{title:'Mixed paragraph weights'}).bytes);
+}
