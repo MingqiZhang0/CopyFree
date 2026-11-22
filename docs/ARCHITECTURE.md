@@ -138,3 +138,34 @@ same-origin descendants. Visual quoted CSS content before an accessibility
 alternative is emitted once, with the computed expression retained in evidence.
 
 The collapsed backup and restore section is available directly in the popup.
+
+## P1-C immutable original observations
+
+Previously, visibleText selected glyphs before serialize built a text leaf,
+and block rawText copied textOf(tree). Neither stored the browser's original
+text node. The collector now builds originalEvidence v1 before semantic
+collection. Ordered rows carry original node values, raw allowed attribute
+pairs, exact client rectangles, runtime CSS dictionary references, and
+computed pseudo-element expressions. Composed parent/index and native
+sibling index are separate. Slotted nodes also retain their light parent path.
+UTF-16 ranges on text rows identify the substrings the visibility sampler
+retained. TXT and EPUB continue to use the derived blocks.
+
+The snapshot is scoped to the selected reading root in the top document.
+A partially eligible text node retains its entire value. Excluded branches
+and text with no eligible glyphs are represented by reason codes without the
+excluded payload. Whitespace nodes encountered in eligible branches can be
+retained without text ranges. The traversal represents document elements and
+text, excluding comments and other non-reading node types. Attribute omission
+names identify the sensitive/non-reading attribute policy. Closed Shadow DOM,
+inaccessible frames and generated glyphs unavailable through CSSOM remain
+unobserved. CSS values and geometry are runtime observations, with the existing
+sampling uncertainty; they do not assert original HTML source or final paint.
+Resource limits cancel the whole capture when original rows exceed bounds.
+
+IndexedDB keeps the existing records and transaction model. The original
+rows and referenced page CSS are frozen when loaded or committed. Normal
+updates reject replacement of original observations. Explicit backup recovery
+remains an atomic session replacement. v4 gains an optional strictly validated
+originalEvidence field; imports and loads without it mark the page
+historical-derived. No historical snapshot is reconstructed from blocks.

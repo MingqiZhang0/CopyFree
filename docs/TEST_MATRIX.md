@@ -273,3 +273,22 @@ These are capture comparisons against runtime DOM summaries. They establish
 neither cross-page paragraph identity nor behavior of other reader modes.
 Manual page transitions, authenticated pages and the installed extension
 toolbar action remain unverified.
+
+### Immutable DOM observations
+
+Run `python tests/browser_visibility.py` for the independent Chromium DOM
+baseline. It reads nodeValue, ordered attributes, Range rectangles and computed
+CSS before collection, then compares the raw row and CSS dictionary. The
+partially clipped fixture retains the original ten characters with a visible
+range of [0, 5); the EPUB does not include the clipped suffix. It also checks
+nested inline ancestry, original whitespace and Unicode, open shadow and slot
+evidence, and excluded hidden, adjacent, and frame text. The deep-structure
+fixture checks that a counter expression and its resolved style remain
+observable even though the actual generated glyphs remain unavailable.
+
+The persistent Chromium suite checks raw observations at all five size
+checkpoints across reopen and backup, and rejects attempts to replace saved
+observations via a normal update. The 300-page run with the new layer produced
+a 69.19 MB JSON backup. A separate in-memory run on the public Douban trial
+recorded 51 rows, including two exclusion rows, and verified exact backup
+round-trip for the original rows and compressed CSS. No source text was logged.

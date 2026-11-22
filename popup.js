@@ -157,8 +157,8 @@ async function load(){
  showEbookMetadata();
  updateUI();
 }
-async function save(next){
- await CopyFreeStore.write(sessionKey,session,next);
+async function save(next,options){
+ await CopyFreeStore.write(sessionKey,session,next,options);
  session=next;
  updateUI();
 }
@@ -188,6 +188,7 @@ async function recordPage(){
  const css=await CopyFreeCodec.pack(r.styles||[]);
  const page={title:r.title||activeTab.title||'',text:r.text,blocks:r.blocks||[],
    ...css,audit:r.audit||null,
+   ...(r.originalEvidence?{originalEvidence:r.originalEvidence}:{}),
    frontMatter:r.frontMatter||null,capturedAt:Date.now(),
    pageEvidence:r.pageEvidence||null,sourceUrl:r.url||activeTab.url||'',
    frameId:r.frameId??0,reviewWarnings:[]};
@@ -293,12 +294,13 @@ importFileEl.addEventListener('change',()=>{
      if(page.cssCompressed) {
        const styles=await CopyFreeCodec.unpack({cssCompressed:page.cssCompressed});
        CopyFreeBackup.validateStyles(styles);
+       CopyFreeBackup.validateOriginalStyles(page.originalEvidence,styles);
      }
    }
    if(imported.sourceKey && imported.sourceKey!==sessionKey &&
       !confirm('备份来自另一个阅读记录。确认将其恢复到当前网站的记录吗？'))return;
    if(session.pages.length && !confirm('恢复将覆盖当前 '+session.pages.length+' 页记录。是否已备份且确认覆盖？'))return;
-   await save(imported.session);seamPageEl.value=String(Math.max(2,session.pages.length));
+   await save(imported.session,{replace:true});seamPageEl.value=String(Math.max(2,session.pages.length));
    showEbookMetadata();updateUI();show('已恢复 '+session.pages.length+' 页（包含结构证据和人工修正）。','ok');
  }).finally(()=>{importFileEl.value='';});
 });

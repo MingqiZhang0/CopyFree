@@ -67,17 +67,24 @@ with TemporaryDirectory(prefix='copyfree-profile-') as profile, sync_playwright(
               `<h2>Document page ${n}</h2>${structures[n%3]}<p>${spans}</p>`;
             const result = captureStructuredPage('screen-strict');
             if (result.truncated) throw new Error('capture truncated');
-            const {text, blocks, styles, pageEvidence} = result;
+            const {text, blocks, styles, pageEvidence, originalEvidence} = result;
             const next = {...session, pages: [...session.pages,
-              {text, blocks, styles, pageEvidence, title: 'Storage fixture', capturedAt: n}]};
+              {text, blocks, styles, pageEvidence, originalEvidence, title: 'Storage fixture', capturedAt: n}]};
             await CopyFreeStore.write('long', session, next);
             session = next;
           }
           const stored = await CopyFreeStore.load('long');
           if (JSON.stringify(stored) !== JSON.stringify(session)) throw new Error('storage mismatch');
+          const first=stored.pages[0];
+          if(!Object.isFrozen(first.originalEvidence.nodes[0])) throw new Error('raw witness not frozen');
+          const changed={...first, originalEvidence:{...first.originalEvidence}};
+          await CopyFreeStore.write('long', stored, {...stored, pages:[changed,...stored.pages.slice(1)]}).then(
+            () => { throw new Error('evidence replacement unexpectedly committed'); },
+            error => { if (!error.message.includes('原始证据')) throw error; }
+          );
           for (let attempt = 0; attempt < 2; attempt++) {
             const pages = [{text: 'Overwrite'}, {text: 'Invalid', cloneError: () => {}}];
-            await CopyFreeStore.write('long', stored, {...stored, pages}).then(
+            await CopyFreeStore.write('long', stored, {...stored, pages}, {replace:true}).then(
               () => { throw new Error('partial write unexpectedly committed'); },
               error => { if (error.name !== 'DataCloneError') throw error; }
             );
@@ -116,7 +123,8 @@ with TemporaryDirectory(prefix='copyfree-profile-') as profile, sync_playwright(
               }
               for (let i = 0; i < count; i++) {
                 const source = original.pages[i], result = restored.pages[i];
-                if (source.text !== result.text || JSON.stringify(source.styles) !== JSON.stringify(result.styles) ||
+                if (JSON.stringify(source.originalEvidence) !== JSON.stringify(result.originalEvidence) ||
+                    source.text !== result.text || JSON.stringify(source.styles) !== JSON.stringify(result.styles) ||
                     JSON.stringify(canonical(source.blocks.map(b => b.contentTree))) !== JSON.stringify(canonical(result.blocks.map(b => b.contentTree))))
                   throw new Error('capture evidence changed during backup on page '+(i+1));
               }

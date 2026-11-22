@@ -86,3 +86,9 @@ child glyphs through every ancestor frame is still required for frame capture.
 Quoted visual CSS content with an accessibility suffix is supported.
 Counter and custom marker evaluation remain open, as do logged-in comparison
 and manual pagination identity verification.
+
+P1-C adds a separate immutable observation layer for the current selected
+composed subtree. Further work on unavailable frame descendants, closed
+shadow boundaries and generated counter glyphs needs independent browser
+evidence. The historical-derived marker makes the provenance gap explicit
+for sessions predating this layer.

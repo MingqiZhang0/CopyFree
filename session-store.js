@@ -24,6 +24,20 @@ const CopyFreeStore = (() => {
     return opening;
   }
 
+  function freezeEvidence(value) {
+    if(value&&typeof value==='object'&&!Object.isFrozen(value)){
+      Object.values(value).forEach(freezeEvidence);
+      Object.freeze(value);
+    }
+  }
+
+  function freezePageEvidence(page) {
+    if(!page.originalEvidence)return;
+    freezeEvidence(page.originalEvidence);
+    freezeEvidence(page.styles);
+    freezeEvidence(page.cssCompressed);
+  }
+
   async function load(key) {
     const db = await database();
     const tx = db.transaction(['sessions', 'pages']);
@@ -33,13 +47,21 @@ const CopyFreeStore = (() => {
       tx.onabort = () => reject(tx.error);
       tx.oncomplete = () => resolve(header.result);
     });
-    if (!record) return (await chrome.storage.local.get(key))[key];
+    if (!record) {
+      const legacy=(await chrome.storage.local.get(key))[key];
+      for(const page of legacy?.pages||[])if(!page.originalEvidence)page.evidenceOrigin='historical-derived';
+      return legacy;
+    }
     if (rows.result.length !== record.count) throw new Error('本地记录缺页');
+    for(const page of rows.result) {
+      freezePageEvidence(page);
+      if(!page.originalEvidence)page.evidenceOrigin='historical-derived';
+    }
     revisions.set(rows.result, record.revision);
     return {...record.metadata, pages: rows.result};
   }
 
-  async function write(key, previous, next) {
+  async function write(key, previous, next, {replace=false}={}) {
     const db = await database();
     const tx = db.transaction(['sessions', 'pages'], 'readwrite', {durability: 'strict'});
     const headers = tx.objectStore('sessions');
@@ -55,7 +77,11 @@ const CopyFreeStore = (() => {
         }
         const {pages: updated, ...metadata} = next;
         for (let i = 0; i < updated.length; i++) {
-          if (!current || previous.pages[i] !== updated[i]) pages.put(updated[i], [key, i]);
+          const old=previous.pages[i];
+          if (!replace&&old?.originalEvidence&&(old.originalEvidence!==updated[i].originalEvidence||
+              old.styles!==updated[i].styles||old.cssCompressed!==updated[i].cssCompressed))
+            throw new Error('不能修改已保存的原始证据');
+          if (!current || old !== updated[i]) pages.put(updated[i], [key, i]);
         }
         for (let i = updated.length; i < (current?.count ?? 0); i++) pages.delete([key, i]);
         headers.put({revision: expected + 1, count: updated.length, metadata}, key);
@@ -68,6 +94,7 @@ const CopyFreeStore = (() => {
       tx.onabort = () => reject(failure || tx.error || new Error('本地保存已取消'));
       tx.oncomplete = resolve;
     });
+    for(const page of next.pages)freezePageEvidence(page);
     revisions.set(next.pages, expected + 1);
     // The IndexedDB header is authoritative even for an empty session.
     // Cleanup after commit is best-effort so reopening cannot resurrect old data.

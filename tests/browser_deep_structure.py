@@ -90,6 +90,10 @@ with sync_playwright() as playwright:
  assert any(n['tag']=='ruby' for n in nodes(ruby['contentTree']))
  assert any(b['kind']=='quote' for b in blocks)
  assert sum(b['kind']=='list-item' for b in blocks)==2
+ original=result['originalEvidence']['nodes']
+ raw_counter=next(row for row in original if ['id','counter'] in row.get('attributes',[]))
+ assert raw_counter['pseudo'][0][1]=='counter(chapter)'
+ assert result['styles'][raw_counter['pseudo'][0][2]]['font-weight']=='900'
  counter=next(b['contentTree']['pseudoBefore'] for b in blocks if b['contentTree']['attrs'].get('id')=='counter')
  assert counter['raw']=='counter(chapter)' and counter['rendered'] is False
  assert result['styles'][counter['styleId']]['font-weight']=='900'

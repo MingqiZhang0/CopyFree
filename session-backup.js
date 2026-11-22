@@ -202,6 +202,66 @@
     }
     return block;
   }
+  function originalOf(value) {
+    const invalid=()=>{throw new Error('原始 DOM 证据格式无效');};
+    if(!plain(value)||value.version!==1||!Array.isArray(value.nodes)||
+       value.nodes.length>3500||Object.keys(value).length!==2)invalid();
+    const isIndex=n=>Number.isSafeInteger(n)&&n>=0;
+    const string=(v,max)=>typeof v==='string'&&v.length<=max;
+    const style=n=>isIndex(n)&&n<360;
+    const common=['type','parent','index','domIndex'];
+    let characters=0;
+    value.nodes.forEach((node,i)=>{
+      if(!plain(node)||![1,3].includes(node.type)||!isIndex(node.index)||!isIndex(node.domIndex)||
+         (i===0?node.parent!==-1:!isIndex(node.parent)||node.parent>=i||
+         value.nodes[node.parent].type!==1||value.nodes[node.parent].excluded))invalid();
+      let keys;
+      if(node.excluded!==undefined){
+        keys=[...common,'excluded'];
+        if(!['frame','out-of-scope-element','hidden-or-outside','no-eligible-text'].includes(node.excluded))invalid();
+      }else {
+        keys=[...common,'rects','lightParent'];
+        if(node.lightParent!==undefined&&!string(node.lightParent,5000))invalid();
+        if(!Array.isArray(node.rects)||node.rects.length>256||node.rects.some(rect=>
+          !Array.isArray(rect)||rect.length!==4||!rect.every(Number.isFinite)))invalid();
+        if(node.type===3){
+          keys.push('value','visibility');
+          const v=node.visibility;
+          if(!string(node.value,160000)||!plain(v)||!Array.isArray(v.ranges)||v.ranges.length>80000||
+             v.ranges.some((r,j)=>!Array.isArray(r)||r.length!==2||!r.every(isIndex)||
+               r[0]>=r[1]||r[1]>node.value.length||(j>0&&r[0]<v.ranges[j-1][1]))||
+             typeof v.before!=='boolean'||typeof v.after!=='boolean'||
+             Object.keys(v).some(key=>!['ranges','before','after','state','clipped','occluded','clipRect'].includes(key))||
+             (v.state!==undefined&&(!['visible','uncertain'].includes(v.state)||typeof v.clipped!=='boolean'||
+              typeof v.occluded!=='boolean'||!Array.isArray(v.clipRect)||v.clipRect.length!==4||
+              !v.clipRect.every(Number.isFinite))))invalid();
+          characters+=node.value.length;
+        }else {
+          keys.push('name','namespace','attributes','omitted','styleId','shadow','pseudo');
+          if(!string(node.name,512)||!string(node.namespace,2048)||!style(node.styleId)||
+             !['open','unobserved'].includes(node.shadow)||
+             !Array.isArray(node.attributes)||node.attributes.length>100||node.attributes.some(entry=>
+               !Array.isArray(entry)||entry.length!==2||!string(entry[0],160)||!string(entry[1],2048)||
+               /^on/i.test(entry[0])||['value','nonce','integrity','srcdoc','autofocus'].includes(entry[0]))||
+             !Array.isArray(node.omitted)||node.omitted.length>100||!node.omitted.every(name=>string(name,160))||
+             !Array.isArray(node.pseudo)||node.pseudo.length>3||node.pseudo.some(p=>
+               !Array.isArray(p)||p.length!==3||!['before','after','marker'].includes(p[0])||
+               !string(p[1],1800)||!style(p[2])))invalid();
+        }
+      }
+      if(Object.keys(node).some(key=>!keys.includes(key)))invalid();
+    });
+    if(characters>160000)invalid();
+    return value;
+  }
+  function validateOriginalStyles(evidence, styles) {
+    if(!evidence)return;
+    for(const node of evidence.nodes) {
+      if(node.type!==1||node.excluded)continue;
+      if(node.styleId>=styles.length||node.pseudo.some(([, , id])=>id>=styles.length))
+        throw new Error('原始 DOM 证据缺少引用的 CSS 样式');
+    }
+  }
   function pageOf(p) {
     if(!plain(p)||typeof p.text!=='string')throw new Error('备份包含无效页面');
     if(p.text.length>MAX_CHARS)throw new Error('备份页面超长');
@@ -246,6 +306,8 @@
           page.pageEvidence.viewport[name]=p.pageEvidence.viewport[name];
       }
     }
+    if(p.originalEvidence!=null)page.originalEvidence=originalOf(p.originalEvidence);
+    else page.evidenceOrigin='historical-derived';
     if(p.styles!=null)page.styles=stylesOf(p.styles);
     if(p.cssCompressed!=null){
       const entry=p.cssCompressed;
@@ -255,6 +317,7 @@
         throw new Error('压缩 CSS 证据格式无效');
       page.cssCompressed={encoding:entry.encoding,rawBytes:entry.rawBytes,data:entry.data};
     }
+    if(!page.cssCompressed)validateOriginalStyles(page.originalEvidence,page.styles||[]);
     if(p.audit!=null)page.audit=auditOf(p.audit);
     if(typeof p.sourceUrl==='string')page.sourceUrl=asText(p.sourceUrl,2000);
     if(Number.isInteger(p.frameId))page.frameId=p.frameId;
@@ -290,7 +353,7 @@
       throw new Error('备份格式不是 CopyFree v1.8/v1.9/v1.10');
     return {sourceKey:asText(input.sourceKey,2000),session:validateSession(input.session)};
   }
-  const api=Object.freeze({FORMAT,validateSession,exportJSON,importJSON,validateStyles:stylesOf});
+  const api=Object.freeze({FORMAT,validateSession,exportJSON,importJSON,validateStyles:stylesOf,validateOriginalStyles});
   if(typeof module==='object'&&module.exports)module.exports=api;
   else root.CopyFreeBackup=api;
 })(typeof globalThis==='object'?globalThis:this);

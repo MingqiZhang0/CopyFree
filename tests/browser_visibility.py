@@ -23,8 +23,9 @@ p {margin: 0}
 </style>
 <div class="page curr-page" style="display:none">Inactive page</div>
 <div class="page curr-page" data-page-number="2">
-<div id="outer"><div id="clip"><p>ABCDEFGHIJ</p></div><p>Second line</p><p>Clipped away</p></div>
+<div id="outer"><div id="clip"><p data-original="  Exact &amp; value  ">ABCDEFGHIJ</p></div><p>Second line</p><p>Clipped away</p></div>
 <p style="display:contents">Contents text</p>
+<p id="exact"><span><em><strong>  Exact  \n Unicode &#x1F642; e&#x301;  </strong></em></span></p>
 <p style="visibility:hidden"><span style="visibility:visible">Restored visibility</span></p>
 <p style="display:none">Display gone</p><p style="opacity:0">Opacity gone</p>
 <p style="opacity:.4;zoom:1.1;transform:translateX(14px)">Zoomed and moved</p>
@@ -38,7 +39,34 @@ document.querySelector('#slot-host').attachShadow({mode:'open'}).innerHTML='Shad
 </script>""", content_type='text/html'))
     page.goto('https://read.douban.com/fixture')
     page.add_script_tag(path=str(root / 'capture-structure.js'))
+    baseline = page.locator('#clip p').evaluate("""el => {
+      const range=document.createRange();
+      range.selectNodeContents(el.firstChild);
+      const css=getComputedStyle(el);
+      return {text:el.firstChild.nodeValue,
+        rects:[...range.getClientRects()].map(r=>[r.x,r.y,r.width,r.height]),
+        attrs:[...el.attributes].map(a=>[a.name,a.value]),
+        css:Object.fromEntries(Array.from(css,key=>[key,css.getPropertyValue(key)]))};
+    }""")
     result = page.evaluate("captureStructuredPage('screen-strict')")
+    rows=result['originalEvidence']['nodes']
+    offset=next(i for i,row in enumerate(rows) if row.get('attributes')==baseline['attrs'])
+    raw=next(row for row in rows if row['parent']==offset and row['type']==3)
+    assert raw['value']==baseline['text']=='ABCDEFGHIJ'
+    assert raw['rects']==baseline['rects']
+    assert raw['visibility']['ranges']==[[0,5]]
+    assert result['styles'][rows[offset]['styleId']]==baseline['css']
+    expected=page.locator('#exact strong').evaluate('(el)=>el.firstChild.nodeValue')
+    observed=next(row for row in rows if row.get('value')==expected)
+    parent=observed['parent']
+    for name in ('strong','em','span','p'):
+        assert rows[parent]['name']==name
+        parent=rows[parent]['parent']
+    assert any(row.get('shadow')=='open' for row in rows)
+    assert any(row.get('lightParent') for row in rows)
+    assert any(row.get('excluded')=='hidden-or-outside' for row in rows)
+    for inaccessible in ('Inactive page','Display gone','Opacity gone','Frame text'):
+        assert all(row.get('value')!=inaccessible for row in rows)
     assert not result['truncated'], result['audit']
     assert result['pageEvidence']['pageNumber'] == 2
     assert 'ABCDE' in result['text'] and 'ABCDEFGHIJ' not in result['text']
@@ -109,6 +137,7 @@ const [restored]=B.importJSON(B.exportJSON({pages:[page]})).session.pages;
 assert.deepEqual(restored.pageEvidence.region,page.pageEvidence.region);
 assert.deepEqual(restored.pageEvidence.visibility,page.pageEvidence.visibility);
 assert.deepEqual(restored.audit,page.audit);
+assert.deepEqual(restored.originalEvidence,page.originalEvidence);
 assert.deepEqual(restored.blocks.map(b=>b.contentTree),page.blocks.map(b=>b.contentTree));
 const next={text:'Next manual page',joinPrevious:'paragraph'};
 const merged=S.merge([restored,next]);

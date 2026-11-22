@@ -203,7 +203,12 @@ function captureStructuredPage(mode) {
   }
   const range=document.createRange();
   const capturedTextNodes=new WeakSet();
+  const textObservations=new WeakMap();
   function visibleText(node) {
+    if(!textObservations.has(node))textObservations.set(node,measureText(node));
+    return textObservations.get(node);
+  }
+  function measureText(node) {
     const source=node.nodeValue||'';
     if(!source)return {text:'',before:false,after:false,rects:[]};
     const parent=layoutParent(node);
@@ -231,9 +236,15 @@ function captureStructuredPage(mode) {
       visibility.visible++;
       scanned+=source.length;
       if(scanned>MAX_TEXT){exceeded=true;warn('visible-text-limit',pathFor(parent),'Exceeded character budget','error');}
-      return {text:source,before:false,after:false,rects};
+      return {text:source,before:false,after:false,rects,ranges:[[0,source.length]]};
     }
     let text='',pendingSpace='',before=false,after=false,seen=false;
+    const ranges=[];
+    function retain(start,end) {
+      const last=ranges.at(-1);
+      if(last&&last[1]===start)last[1]=end;
+      else ranges.push([start,end]);
+    }
     for(let i=0;i<source.length;) {
       const code=source.codePointAt(i),len=code>0xffff?2:1;
       if(++scanned>MAX_TEXT){exceeded=true;warn('visible-text-limit',pathFor(parent),'Exceeded character budget','error');break;}
@@ -251,7 +262,7 @@ function captureStructuredPage(mode) {
       uncertain ||= positions.includes('uncertain');
       clipped ||= positions.includes('clipped');
       occluded ||= positions.includes('occluded');
-      if(yes){text+=pendingSpace+ch;pendingSpace='';seen=true;}
+      if(yes){retain(i-pendingSpace.length,i+len);text+=pendingSpace+ch;pendingSpace='';seen=true;}
       else {
         pendingSpace='';
         if(ch.trim()){if(seen)after=true;else before=true;}
@@ -269,7 +280,7 @@ function captureStructuredPage(mode) {
       clipRect:[round(clip.left),round(clip.top),round(Math.max(0,clip.right-clip.left)),
         round(Math.max(0,clip.bottom-clip.top))]
     }:null;
-    return {text,before,after,rects,visibilityEvidence};
+    return {text,before,after,rects,visibilityEvidence,ranges};
   }
   function attrsOf(el) {
     const attrs={};
@@ -605,6 +616,73 @@ function captureStructuredPage(mode) {
     return {el:document.body,method:'body-fallback'};
   }
   const {el:root,method:regionMethod}=chooseRoot();
+  // Snapshot the selected composed subtree before building semantic blocks.
+  // Text with no eligible glyphs and other excluded branches never contribute
+  // source values. A partially visible node retains its whole nodeValue.
+  const originalEvidence={version:1,nodes:[]};
+  let originalChars=0;
+  function observe(node,parent,index,depth) {
+    if(exceeded)return;
+    if(depth>90||originalEvidence.nodes.length>=MAX_NODES){
+      exceeded=true;warn('original-dom-limit',pathFor(node),'Original evidence exceeds node or depth budget','error');return;
+    }
+    const type=node.nodeType;
+    if(type!==1&&type!==3)return;
+    const row={type,parent,index,domIndex:Array.prototype.indexOf.call(node.parentNode.childNodes,node)};
+    const rows=originalEvidence.nodes;
+    const owner=layoutParent(node);
+    if(type===1&&decorative(node))row.excluded=tag(node)==='iframe'?'frame':'out-of-scope-element';
+    else if(type===1&&!onScreen(node))row.excluded='hidden-or-outside';
+    else if(type===3) {
+      const visible=visibleText(node);
+      if(!visible.text&&(node.nodeValue.trim()||!owner||getComputedStyle(owner).visibility!=='visible'))
+        row.excluded='no-eligible-text';
+    }
+    if(row.excluded){rows.push(row);return;}
+    const position=rows.push(row)-1;
+    let bounds;
+    if(type===3) {
+      row.value=node.nodeValue;
+      originalChars+=row.value.length;
+      if(originalChars>MAX_TEXT){
+        exceeded=true;warn('original-text-limit',pathFor(node),'Original node values exceed text budget','error');return;
+      }
+      range.selectNodeContents(node);
+      bounds=range.getClientRects();
+      const visible=visibleText(node);
+      row.visibility={ranges:visible.ranges||[],before:visible.before,after:visible.after,
+        ...(visible.visibilityEvidence||{})};
+    }else {
+      row.name=node.localName;
+      row.namespace=node.namespaceURI;
+      row.attributes=[];
+      row.omitted=[];
+      for(const attr of node.attributes) {
+        if(/^on/i.test(attr.name)||['value','nonce','integrity','srcdoc','autofocus'].includes(attr.name))
+          row.omitted.push(attr.name);
+        else row.attributes.push([attr.name,attr.value]);
+      }
+      if(node.attributes.length>100||[...node.attributes].some(a=>a.name.length>160||a.value.length>2048&&
+         !row.omitted.includes(a.name))){
+        exceeded=true;warn('original-attribute-limit',pathFor(node),'Original attributes exceed budget','error');return;
+      }
+      row.styleId=styleOf(node).id;
+      row.shadow=node.shadowRoot?'open':'unobserved';
+      row.pseudo=['before','after',...(tag(node)==='li'?['marker']:[])].map(name=>{
+        const style=getComputedStyle(node,'::'+name);
+        return [name,style];
+      }).filter(([,style])=>style.content!=='none'&&style.content!=='normal')
+        .map(([name,style])=>[name,style.content,registerResolvedCSS(style,pathFor(node)+'::'+name)]);
+      bounds=node.getClientRects();
+    }
+    if(bounds.length>256){
+      exceeded=true;warn('original-geometry-limit',pathFor(node),'Original client rectangles exceed budget','error');return;
+    }
+    row.rects=Array.from(bounds,r=>[r.left,r.top,r.width,r.height]);
+    if(node.assignedSlot)row.lightParent=pathFor(node.parentNode);
+    if(type===1)childrenOf(node).forEach((child,childIndex)=>observe(child,position,childIndex,depth+1));
+  }
+  if(root)observe(root,-1,0,0);
   const candidates=[];collect(root,candidates);
   const uncovered=[];
   const scanCoverage=node=>{
@@ -674,7 +752,7 @@ function captureStructuredPage(mode) {
     if(k)frontMatter[k]=['author','translator','publisher'].includes(k)?
       b.text.replace(/^[^:\uff1a\n]{1,12}[:\uff1a]\s*/,'').trim():b.text.trim();}
   const result={text:joined,blocks,title:document.title,url:location.href,frontMatter:Object.keys(frontMatter).length?frontMatter:null,
-    styles, audit,truncated:exceeded,paragraphs:blocks.length,isReaderPage:reader,
+    styles, originalEvidence,audit,truncated:exceeded,paragraphs:blocks.length,isReaderPage:reader,
     hasCurrentReaderPage:Boolean(activePage),pageEvidence:{extractor:'structure-capture-v4',
       reader,hasCurrentPage:Boolean(activePage),pageNumber:/^\d+$/.test(n||'')?Number(n):null,
       attributes:attrs,currentPagePath:activePage?pathFor(activePage):null,
