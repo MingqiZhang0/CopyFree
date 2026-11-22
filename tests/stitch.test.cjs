@@ -154,3 +154,29 @@ assert.equal(merge([source[1],source[1]]).seams[0].mode,'paragraph');
 assert.equal(merge([source[0],observed(same,4,same.length,{chapter:'two'})]).seams[0].source,'different-chapter-ids');
 assert.equal(merge([source[0],observed('Different text',0,9,{key:'another'})]).seams[0].source,'unverified-paragraph-id');
 console.log('PASS: legacy seams, manual overrides, weak matches and original UTF-16 range evidence');
+const multiLeft=observed('蝴蝶飞过。',0,1);
+const multiRight=observed('蝴蝶飞过。',1,5);
+const leftBlock=multiLeft.blocks[0];
+multiLeft.originalEvidence.nodes.push({type:3,value:'窗外',liveNode:'intro',visibility:{ranges:[[0,2]]}});
+leftBlock.witness.unshift({node:1,ranges:[[0,2]]});
+leftBlock.text='窗外'+leftBlock.text;
+leftBlock.contentTree.children.unshift({type:'element',tag:'em',children:[{type:'text',text:'窗外'}]});
+assert.equal(merge([multiLeft,multiRight]).text,'窗外蝴蝶飞过。');
+assert.deepEqual(merge([multiLeft,multiRight]).seams[0].continuity,{
+  previous:{node:0,range:[0,1]},next:{node:0,range:[1,5]}});
+for(const mutate of [
+  page=>{page.blocks[0].contentTree.attrs={id:'destination'};},
+  page=>{page.blocks[0].source.chapterId='other';},
+  page=>{page.originalEvidence.nodes[0].liveNode='recreated';},
+  page=>{page.blocks[0].contentTree.children[0].text='mismatched tree';},
+  page=>{page.joinPrevious='paragraph';}
+]){
+  const copy=structuredClone(multiRight);
+  mutate(copy);
+  assert.equal(merge([multiLeft,copy]).seams[0].mode,'paragraph');
+}
+const markedPage=structuredClone(multiLeft);
+markedPage.blocks.push({kind:'paragraph',text:'42',source:{attrs:{role:'doc-pagebreak'}}});
+const cleaned=merge([markedPage,multiRight]);
+assert.equal(cleaned.text,'窗外蝴蝶飞过。');
+assert.ok(cleaned.auditEvents.some(event=>event.detail==='print-page-number'));

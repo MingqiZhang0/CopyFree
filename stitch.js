@@ -72,18 +72,37 @@
     }
     return matched;
   }
-  function observedRange(block,page) {
-    if(block.witness?.length!==1)return null;
-    const {node,ranges}=block.witness[0];
+  function observedLeaf(ref,page) {
+    const {node,ranges}=ref;
     const row=page?.originalEvidence?.nodes?.[node];
-    if(row?.type!==3||!row.liveNode||ranges?.length!==1)return null;
+    if(row?.type!==3||typeof row.value!=='string'||!row.liveNode||ranges?.length!==1)return null;
     const [start,end]=ranges[0];
-    if(!row.visibility?.ranges?.some(([a,b])=>a===start&&b===end)||
-       row.value.slice(start,end)!==block.text)return null;
+    if(!Number.isInteger(start)||!Number.isInteger(end)||start<0||end<=start||
+       end>row.value.length||!row.visibility?.ranges?.some(([a,b])=>a===start&&b===end))return null;
     return {node,liveNode:row.liveNode,value:row.value,start,end};
   }
+  function observedEdges(block,page) {
+    if(!block.witness?.length)return null;
+    const ranges=block.witness.map(ref=>observedLeaf(ref,page));
+    if(ranges.some(range=>!range))return null;
+    const texts=ranges.map(({value,start,end})=>value.slice(start,end));
+    if(texts.join('')!==block.text)return null;
+    const tree=block.contentTree;
+    let inlineParagraph=false;
+    if(tree?.type==='element'&&tree.tag==='p'){
+      let index=0;
+      const matches=node=>node.type==='text'?node.text===texts[index++]:
+        node.type==='element'&&['em','strong','span','b','i'].includes(node.tag)&&
+        !node.attrs?.id&&!node.attrs?.name&&(node.children||[]).every(matches);
+      inlineParagraph=tree.children?.every(matches)&&index===texts.length;
+    }
+    if(ranges.length>1&&!inlineParagraph)return null;
+    const keys=new Set(ranges.map(range=>range.liveNode));
+    return {first:ranges[0],last:ranges.at(-1),multiple:ranges.length>1,inlineParagraph,keys,
+      unique:keys.size===ranges.length};
+  }
   function rangeSeam(previous,next,page,previousPage) {
-    const left=previous.observedRange,right=next.observedRange;
+    const left=previous.observedEdges?.last,right=next.observedEdges?.first;
     if(!left||!right||!page?.sourceUrl||page.sourceUrl!==previousPage?.sourceUrl||
        left.liveNode!==right.liveNode||left.value!==right.value)return null;
     if(left.start===right.start&&left.end===right.end)
@@ -92,6 +111,18 @@
     if(right.start<=left.start||right.start<(left.outputStart??left.start)||
        right.start>left.end||right.end<=left.end)return null;
     const overlap=left.end-right.start;
+    if(previous.observedEdges.multiple||next.observedEdges.multiple){
+      if(overlap||!previous.observedEdges.inlineParagraph||!next.observedEdges.inlineParagraph||
+         !previous.contentTree||!next.contentTree||!previous.observedEdges.unique||!next.observedEdges.unique||
+         [...next.observedEdges.keys].some(key=>key!==right.liveNode&&previous.observedEdges.keys.has(key))||
+         Object.entries(next.contentTree.attrs||{}).some(([key,value])=>previous.contentTree.attrs?.[key]!==value)||
+         next.contentTree.attrs?.id||next.contentTree.attrs?.name||
+         next.source?.attrs?.id||next.source?.attrs?.name)return null;
+      return {mode:'join',source:'same-live-node-inline-edge',uncertain:false,
+        evidence:'same-observed-node-and-utf16-ranges',
+        continuity:{previous:{node:left.node,range:[left.start,left.end]},
+          next:{node:right.node,range:[right.start,right.end]}}};
+    }
     if(overlap&&!next.contentTree)return null;
     return {mode:'join',source:overlap?'same-live-node-overlap':'same-live-node-contiguous',
       uncertain:false,evidence:'same-observed-node-and-utf16-ranges',
@@ -317,7 +348,7 @@
       const hasLiveEvidence=page.originalEvidence?.nodes?.some(row=>row.liveNode)===true;
       for(const block of next) {
         block.rawText ||= block.text;
-        block.observedRange=observedRange(block,page);
+        block.observedEdges=observedEdges(block,page);
         block.hasLiveEvidence=hasLiveEvidence;
         block.provenance=[{page:i+1,source:block.source||null,
           rawText:typeof block.rawText==='string'?block.rawText:block.text,
@@ -348,11 +379,11 @@
             first.contentTree=trimTreePrefix(first.contentTree,{remaining:count});
             delete first.inline;
             first.provenance[0].witness=[{node:decision.omitted.node,
-              ranges:[[decision.omitted.range[1],first.observedRange.end]]}];
+              ranges:[[decision.omitted.range[1],first.observedEdges.first.end]]}];
           }
           old.text+=first.text;
-          old.observedRange=first.observedRange&&{...first.observedRange,
-            outputStart:decision.omitted?.range[1]??first.observedRange.start};
+          old.observedEdges=first.observedEdges;
+          if(decision.omitted)old.observedEdges.last.outputStart=decision.omitted.range[1];
           old.hasLiveEvidence=first.hasLiveEvidence;
           old.endsMidParagraph=first.endsMidParagraph;
           old.provenance.push(...first.provenance);
