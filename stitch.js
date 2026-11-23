@@ -207,6 +207,13 @@
       const row=rows[i];
       const token={tag:row.name,attrs:attrsOf(row)};
       if(row.excluded==='hidden-or-outside'||row.type===3&&!visible(i))continue;
+      // A retained superscript shell may have no accessible text. Certify only
+      // the word coordinates; exact derived-tree and block comparisons below
+      // still reject any visible content outside the certified tokens.
+      if(row.type===1&&row.name==='sup'&&!row.excluded&&plain(row)&&
+         sameAttrs(token.attrs,{})&&children[i].length===1&&children[i].every(j=>
+           [1,3].includes(rows[j].type)&&rows[j].excluded==='hidden-or-outside'&&
+           !rows[j].value&&!rows[j].visibility?.ranges?.length&&!children[j].length))continue;
       if(!word(token)||!plain(row)||children[i].some(j=>rows[j].type!==3))
         return {issue:'unsupported-word-content'};
       if(row.excluded)continue;

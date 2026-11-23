@@ -30,7 +30,17 @@ function page(pagination, words, pid='71') {
 
 const left = () => page(2,[['甲',0],['𠀀；',1]]);
 const right = (offset=4,pagination=3,pid='71') => page(pagination,[['乙',offset]],pid);
+function superscript(visible=false) {
+  const next=right();
+  const rows=next.originalEvidence.nodes;
+  const parent=rows.push({type:1,name:'sup',parent:3,attributes:[],pseudo:[],omitted:[]})-1;
+  rows.push(visible?{type:3,parent,value:'2',visibility:{ranges:[[0,1]]}}:
+    {type:3,parent,value:'',excluded:'hidden-or-outside'});
+  return next;
+}
+assert.equal(merge([left(),superscript()]).seams[0].state,'PROVEN_JOIN');
 const cases = [
+  ['visible superscript',()=>superscript(true),'REVIEW'],
   ['gap',()=>right(5),'REVIEW'],
   ['overlap',()=>right(3),'REVIEW'],
   ['different pid',()=>right(4,3,'72'),'PROVEN_SEPARATE'],

@@ -493,3 +493,18 @@ dictionary/property/pseudo limits, attributes, geometry, page serialization
 and audit event capacity. Image load, origin-clean and resource failures
 have separate audited fallback behavior. Injection, empty capture, and
 storage failure remain outside the truncated capture classification.
+### Douban paragraph seams and single-token wrappers
+
+`node tests/douban_paragraph_offsets.test.cjs` checks that a superscript shell
+with an explicitly excluded, redacted leaf does not invalidate otherwise
+contiguous word coordinates. A visible superscript still requires review.
+The existing page, PID, offset, chapter, and manual-decision guards still apply.
+
+`node tests/epub.test.cjs` and `python tests/browser_reader_pagination.py`
+check single-token wrappers on a source paragraph and a source heading.
+The EPUB projection requires a sole Douban `dfn[splited]` child containing a
+plain `span.word` with matching UTF-16 length and a safe coordinate range.
+Effective inline styles survive on a neutral span. Semantic attributes and
+non-reader sources block the transformation. Chromium covers capture, v4
+backup/restore, offline preparation, stitching, XHTML and navigation.
+Neither rule changes the saved evidence or the format of existing backups.

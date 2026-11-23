@@ -136,7 +136,10 @@
     const attrs=[];
     const weight=blockWeight(block);
     if(weight!==null&&weight!==(block.kind==='heading'?700:400))attrs.push('font-weight:'+weight);
-    const align=container.textAlign;
+    const root=block.contentTree;
+    const align=container.textAlign??(root?.children?.length===1&&
+      singleReaderWrapper(root.children[0],root,{blockRoot:root,blockKind:block.kind,baseUrl:block.sourceUrl})?
+      root.visual?.textAlign:null);
     if(align==='center'||align==='right')attrs.push('text-align:'+align);
     if(block.kind==='paragraph'&&(container.textIndentPx===0 ||
        (typeof container.textIndent==='string'&&parseFloat(container.textIndent)===0)))attrs.push('text-indent:0');
@@ -274,6 +277,18 @@
   function plainSpan(node) {
     return node.tag==='span'&&node.children?.length&&node.children.every(part=>part.type==='text');
   }
+  function singleReaderWrapper(node,parent,context) {
+    if(!node||node.tag!=='dfn'||node.attrs?.splited!==''||
+       !/^https:\/\/(?:read|reader)\.douban\.com\/reader\/ebook\/\d+\//.test(context.baseUrl)||
+       parent!==context.blockRoot||!['paragraph','heading'].includes(context.blockKind)||
+       !/^(?:p|h[1-6])$/.test(parent.tag)||parent.children.length!==1||
+       node.children?.length!==1||Object.keys(node.attrs).length!==1)return false;
+    const token=node.children[0],attrs=token.attrs||{};
+    if(!plainSpan(token)||attrs.class!=='word'||Object.keys(attrs).length!==3||
+       !/^\d+$/.test(attrs['data-offset']||'')||!/^\d+$/.test(attrs['data-length']||''))return false;
+    const start=Number(attrs['data-offset']),length=Number(attrs['data-length']);
+    return length>0&&Number.isSafeInteger(start+length)&&length===structureText(token).length;
+  }
   function readerParagraphWrapper(node,baseline) {
     if(!layoutDefinition(node)||!Object.hasOwn(node.attrs||{},'splited')||node.attrs.class?.trim())
       return false;
@@ -285,10 +300,12 @@
       /^\d+$/.test(child.attrs?.['data-length']||''));
   }
   function paragraphWrapper(node,parent,context) {
-    if(parent?.tag!=='p'||!layoutDefinition(node))return false;
+    if(!parent||!layoutDefinition(node))return false;
     if(Object.hasOwn(node.attrs||{},'splited')){
       if(!/^https:\/\/(?:read|reader)\.douban\.com\/reader\/ebook\/\d+\//.test(context.baseUrl))
         return false;
+      if(singleReaderWrapper(node,parent,context))return true;
+      if(parent.tag!=='p')return false;
       // Stitching appends the fragments as siblings. Require evidence for every
       // sibling before changing any wrapper in the paragraph.
       const {readerWrapperParents,baseline}=context;
@@ -296,6 +313,7 @@
         readerWrapperParents.set(parent,parent.children.every(child=>readerParagraphWrapper(child,baseline)));
       return readerWrapperParents.get(parent);
     }
+    if(parent.tag!=='p')return false;
     const children=node.children||[];
     if(parent.children.length!==1||children.length<16||
        !children.every(child=>plainSpan(child)&&neutralSpan(child,node,context.baseline)))return false;
@@ -316,7 +334,8 @@
     const defaultWeight=safeTag==='th'?700:['b','strong'].includes(safeTag) ?
       (inheritedWeight<350?400:inheritedWeight<550?700:inheritedWeight<900?900:inheritedWeight) :
       inheritedWeight;
-    const style=epubStyle(wrapper?{...node,visual:{...node.visual,fontStyle:parent.visual?.fontStyle}}:node,
+    const style=epubStyle(wrapper&&!singleReaderWrapper(node,parent,context)?
+      {...node,visual:{...node.visual,fontStyle:parent.visual?.fontStyle}}:node,
       parent,context.baseline,wrapper,defaultWeight);
     if(['img','canvas','svg'].includes(t)) {
       const alt=node.media?.alt||'[图像]';
@@ -414,7 +433,7 @@
       return null; // never present reconstructed markup with mismatched plain text
     }
     const own={...context,ownIds:context.blockIds.get(block),baseUrl:block.sourceUrl||'',
-      readerWrapperParents:new WeakMap()};
+      blockRoot:tree,blockKind:block.kind,readerWrapperParents:new WeakMap()};
     const anchor=anchorAttr(tree,own);
     if(block.kind==='pre')return '<pre'+anchor+blockStyle(block)+'>'+fragment(block.text)+'</pre>';
     if(block.kind==='table'&&tree.tag==='table')return renderTreeNode(tree,own);

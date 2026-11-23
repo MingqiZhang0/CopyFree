@@ -160,3 +160,24 @@ if(process.env.COPYFREE_TEST_ARTIFACTS){
   fs.writeFileSync(path.join(directory,'copyfree-mixed-weight.epub'),
     build(weightFixtures.slice(2,4),{title:'Mixed paragraph weights'}).bytes);
 }
+
+const singleTokenBlock=(text,{kind='paragraph',tag='p',url=readerUrl,attrs={},tokenAttrs={}}={})=>{
+  const token=word(0,text);
+  Object.assign(token.attrs,tokenAttrs);
+  return {...b(kind,text),level:3,sourceUrl:url,contentTree:element(tag,[
+    element('dfn',[token],{splited:'',...attrs},{fontWeight:700,whiteSpace:'pre-line'}),
+  ],{},{textAlign:'center'})};
+};
+const singleBody=(text,options)=>chapterText(build([singleTokenBlock(text,options)],{title:'Single reader token'}));
+assert.match(singleBody('🚀'),/<p[^>]*><span style="font-weight:700;white-space:pre-line">🚀<\/span><\/p>/u);
+assert.match(singleBody('12',{kind:'heading',tag:'h3'}),/<h3[^>]*><span style="white-space:pre-line">12<\/span><\/h3>/);
+for(const options of [
+  {url:'https://reader.example/'},{tag:'div'},{attrs:{title:'Term'}},{attrs:{id:'anchor'}},
+  {attrs:{'aria-label':'Term'}},{tokenAttrs:{'data-length':'1'}},
+  {tokenAttrs:{'data-offset':'-1'}},{tokenAttrs:{'data-offset':'9007199254740992'}},
+  {tokenAttrs:{class:'word annotation'}},{tokenAttrs:{id:'anchor'}},
+])assert.match(singleBody('🚀',options),/<dfn\b/u);
+const singleFixture=build([singleTokenBlock('42'),singleTokenBlock('🚀',{kind:'heading',tag:'h3'})],
+  {title:'Single reader tokens'});
+if(process.env.COPYFREE_TEST_ARTIFACTS)
+  fs.writeFileSync(path.join(process.env.COPYFREE_TEST_ARTIFACTS,'copyfree-single-reader-token.epub'),singleFixture.bytes);
