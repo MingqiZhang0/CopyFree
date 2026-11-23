@@ -137,12 +137,16 @@
     const weight=blockWeight(block);
     if(weight!==null&&weight!==(block.kind==='heading'?700:400))attrs.push('font-weight:'+weight);
     const root=block.contentTree;
-    const align=container.textAlign??(root?.children?.length===1&&
+    const paragraphLayout=block.kind==='paragraph'&&root?.tag==='p'&&block.source?.tag==='p'?
+      root.visual:null;
+    const align=container.textAlign??(paragraphLayout?.textAlign==='center'?'center':null)??(root?.children?.length===1&&
       singleReaderWrapper(root.children[0],root,{blockRoot:root,blockKind:block.kind,baseUrl:block.sourceUrl})?
       root.visual?.textAlign:null);
     if(align==='center'||align==='right')attrs.push('text-align:'+align);
     if(block.kind==='paragraph'&&(container.textIndentPx===0 ||
-       (typeof container.textIndent==='string'&&parseFloat(container.textIndent)===0)))attrs.push('text-indent:0');
+       (typeof container.textIndent==='string'&&parseFloat(container.textIndent)===0)||
+       (container.textIndentPx==null&&container.textIndent==null&&
+        paragraphLayout?.textAlign==='center'&&paragraphLayout.textIndent==='0px')))attrs.push('text-indent:0');
     if(block.kind==='heading'||block.kind==='paragraph'){
       const baseline=Number(block.classification?.baselineFontSizePx);
       const font=Number(dominant.fontSizePx);

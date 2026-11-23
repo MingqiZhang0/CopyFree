@@ -508,3 +508,28 @@ Effective inline styles survive on a neutral span. Semantic attributes and
 non-reader sources block the transformation. Chromium covers capture, v4
 backup/restore, offline preparation, stitching, XHTML and navigation.
 Neither rule changes the saved evidence or the format of existing backups.
+
+### Douban decorative superscripts and paragraph layout
+
+`node tests/rebuild.test.cjs` and `python tests/browser_reader_pagination.py`
+exercise a split paragraph with a reader star and a formal superscript note
+reference. Offline reconstruction requires the unique current-page marker,
+the reader's content ancestry, adjacent UTF-16 word intervals, and the
+pointer-style star image from the reader asset host. The superscript must be
+attribute-free, with no pseudo content or observed shadow tree. Its only
+child must be a redacted hidden/outside observation stub. Mixed wrappers,
+unresolved content, missing styles and semantic attributes keep the superscript.
+The derived audit identifies each approved omission and uncertain wrapper.
+
+For a source paragraph reconstructed without saved container typography,
+EPUB can restore center alignment and zero indent from its original root's
+computed style. The saved container remains authoritative when present.
+
+An offline comparison against an existing 51-page v4 backup reproduced 19
+empty superscripts in 19 layout wrappers. All 19 pairs were removed on
+re-export, with 18 joins retained and identical chapter text sequences.
+Chapter one XHTML matched byte for byte. EPUB.js 0.3.93 confirmed that two
+paragraphs regained their computed 700 weight, center alignment and zero
+indent while 23 existing centered elements retained their styles. This
+comparison used saved evidence. Numbered subsection classification and
+quote-versus-heading semantics remain open.

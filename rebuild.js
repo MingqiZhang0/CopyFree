@@ -5,7 +5,87 @@ const CopyFreeRebuild = (() => {
   const unsupported = new Set(['img','svg','canvas','figure']);
   const missing = reason => ({reason});
 
-  function analyze(evidence, styles, {legacyQuote=false, reader=false}={}) {
+  function readerCurrentPage(page, rows) {
+    const evidence=page?.pageEvidence;
+    if(evidence?.reader!==true||evidence.hasCurrentPage!==true||
+       evidence.region?.method!=='current-marker'||!evidence.currentPagePath||
+       evidence.region.path!==evidence.currentPagePath)
+      return false;
+    try {
+      const url=new URL(page.sourceUrl);
+      if(url.protocol!=='https:'||!['read.douban.com','reader.douban.com'].includes(url.hostname)||
+         !/^\/reader\/ebook\/\d+\/$/.test(url.pathname))return false;
+    }catch(_){return false;}
+    const isCurrent=row=>{
+      const classes=row.attributes?.find(([name])=>name==='class')?.[1].split(/\s+/);
+      return classes?.includes('page')&&classes.includes('curr-page');
+    };
+    const root=rows[0];
+    return root.name==='div'&&root.parent===-1&&!root.excluded&&isCurrent(root)&&
+      /^\d+$/.test(root.attributes.find(([name])=>name==='data-pagination')?.[1])&&
+      rows.filter(isCurrent).length===1;
+  }
+
+  const plainHtml = row => row.namespace==='http://www.w3.org/1999/xhtml'&&
+    row.shadow==='unobserved'&&row.omitted?.length===0&&row.pseudo?.length===0;
+
+  function readerStar(index, rows, children, styles) {
+    const row=rows[index], style=styles[row.styleId];
+    if(row.name!=='sup'||row.excluded||!plainHtml(row)||row.attributes?.length!==0||
+       row.value!==undefined||row.visibility!==undefined||children[index].length!==1||
+       style?.cursor!=='pointer'||style.content!=='normal'||style.display!=='inline-block'||
+       !/^url\("https:\/\/static\.arkread\.com\/ark\/pics\/reader\/icon-asterisk(?:\.[a-z0-9-]+)?\.svg"\)$/.test(style['background-image']))
+      return false;
+    const child=children[index][0], stub=rows[child];
+    // A redacted observation stub carries position and a reason only.
+    return stub.type===1&&stub.excluded==='hidden-or-outside'&&children[child].length===0&&
+      Object.keys(stub).every(key=>['type','parent','index','domIndex','excluded'].includes(key));
+  }
+
+  function readerStars(rows, nodes, children, styles, page) {
+    const omitted=new Set();
+    const events=[];
+    if(!readerCurrentPage(page,rows))return {omitted,events};
+    for(const [index,wrapper] of nodes.entries()){
+      if(wrapper?.tag!=='dfn'||wrapper.attrs.splited!==''||
+         rows[index].attributes.length!==1||!plainHtml(rows[index]))continue;
+      const parent=rows[index].parent, paragraph=nodes[parent];
+      if(paragraph?.tag!=='p'||!paragraph.attrs.class?.split(/\s+/).includes('paragraph')||
+         !/^\d+$/.test(paragraph.attrs['data-pid']||'')||
+         children[parent].some(i=>i!==index&&(nodes[i]?.type!=='text'||nodes[i].text)))continue;
+      let ancestor=rows[parent].parent, insideContent=false;
+      while(ancestor>0&&nodes[ancestor]?.tag==='div'){
+        insideContent ||= nodes[ancestor].attrs.class?.split(/\s+/).includes('content');
+        ancestor=rows[ancestor].parent;
+      }
+      if(ancestor!==0||!insideContent)continue;
+      const stars=children[index].filter(i=>nodes[i]?.tag==='sup');
+      if(!stars.length)continue;
+      let end=null, count=0;
+      const valid=children[index].every(i=>{
+        if(nodes[i]?.tag==='sup')return readerStar(i,rows,children,styles);
+        const word=nodes[i], attrs=word?.attrs;
+        if(word?.tag!=='span'||!plainHtml(rows[i])||attrs.class!=='word'||
+           rows[i].attributes.length!==3||!/^\d+$/.test(attrs['data-offset']||'')||
+           !/^\d+$/.test(attrs['data-length']||'')||
+           !children[i].every(j=>nodes[j]?.type==='text'))return false;
+        const start=Number(attrs['data-offset']), length=Number(attrs['data-length']);
+        if(!length||!Number.isSafeInteger(start+length)||(end!==null&&start!==end)||
+           length!==children[i].map(j=>nodes[j].text).join('').length)return false;
+        end=start+length;
+        count++;
+        return true;
+      });
+      // Leave mixed wrappers intact, including superscripts whose role is unclear.
+      const certified=valid&&count>=2;
+      if(certified)stars.forEach(i=>omitted.add(i));
+      events.push({code:certified?'offline-reader-star-omitted':'offline-reader-star-review',
+        node:index,count:stars.length});
+    }
+    return {omitted,events};
+  }
+
+  function analyze(evidence, styles, {legacyQuote=false, reader=false, page}={}) {
     if(!evidence?.nodes?.length)return missing('no-original-observations');
     const rows=evidence.nodes;
     const children=rows.map(()=>[]);
@@ -67,9 +147,10 @@ const CopyFreeRebuild = (() => {
       return false;
     }))return missing('nested-document-blocks');
 
+    const stars=readerStars(rows,nodes,children,styles,page);
     function build(index, refs) {
       const node=nodes[index];
-      if(!node)return null;
+      if(!node||stars.omitted.has(index))return null;
       if(node.type==='text'){
         if(node.text)refs.push({node:index,ranges:rows[index].visibility.ranges.map(range=>[...range])});
         return node.text?node:null;
@@ -136,7 +217,7 @@ const CopyFreeRebuild = (() => {
         startsMidParagraph:rows[refs[0]?.node]?.visibility?.before||false,
         endsMidParagraph:rows[refs.at(-1)?.node]?.visibility?.after||false});
     }
-    return blocks.length?{blocks}:missing('no-rebuildable-blocks');
+    return blocks.length?{blocks,events:stars.events}:missing('no-rebuildable-blocks');
   }
 
   async function prepare(pages, unpack) {
@@ -144,7 +225,7 @@ const CopyFreeRebuild = (() => {
     const rebuilt=[];
     for(const [i,page] of pages.entries()){
       const result=page.originalEvidence?analyze(page.originalEvidence,await unpack(page),
-        {reader:page.pageEvidence?.reader===true}):missing('historical-derived');
+        {reader:page.pageEvidence?.reader===true,page}):missing('historical-derived');
       // Keep existing output for unsupported or changed topology and record why.
       // The offline analyzer itself has no access to saved semantic blocks.
       const aligned=result.blocks&&result.blocks.length===page.blocks?.length&&
@@ -157,7 +238,9 @@ const CopyFreeRebuild = (() => {
         rebuilt.push(page);
         continue;
       }
-      rebuilt.push({...page,blocks:result.blocks.map((block,index)=>{
+      rebuilt.push({...page,...(result.events.length?{
+        audit:{...page.audit,events:[...(page.audit?.events||[]),...result.events]}
+      }:{}),blocks:result.blocks.map((block,index)=>{
         const saved=page.blocks[index];
         const rebuiltBlock={...block,source:saved.source||block.source};
         return saved.originalKind?{...rebuiltBlock,kind:saved.kind,level:saved.level,

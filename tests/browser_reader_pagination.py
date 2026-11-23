@@ -76,13 +76,18 @@ with sync_playwright() as pw:
  assert any(n.get('value')=='Visible overflow descendant' for n in overflow['originalEvidence']['nodes'])
  counter_url='https://read.douban.com/reader/ebook/42/'
  p.route(counter_url, lambda route: route.fulfill(content_type='text/html; charset=utf-8', body="""<!doctype html>
- <style>h3{text-align:center}dfn[splited]{font-style:normal}p>dfn[splited]{font-weight:700}</style>
- <div class="page curr-page"><h1>章节</h1><p>1902年</p>
+ <style>h3{text-align:center}dfn[splited]{font-style:normal}p>dfn[splited]{font-weight:700}
+ .centered{text-align:center;text-indent:0;font-weight:700}
+ dfn>sup{display:inline-block;cursor:pointer;width:12px;height:12px;
+ background-image:url("https://static.arkread.com/ark/pics/reader/icon-asterisk.fixture.svg")}
+ dfn>sup>span{display:none}</style>
+ <div class="page curr-page" data-pagination="1"><h1>章节</h1><p>1902年</p>
  <h3><dfn splited><span class="word" data-offset="0" data-length="2">12</span></dfn></h3>
  <p><dfn splited><span class="word" data-offset="0" data-length="2">🚀</span></dfn></p>
  <div class="annotation-counter-layer"><a class="annotation-counter">1</a></div>
  <p>111</p><div class="annotation-counter-layer"><a class="annotation-counter">1</a><a class="annotation-counter">1</a><a class="annotation-counter">1</a></div>
- <p>正文<a href="#note" role="doc-noteref">1</a></p><p id="note" role="doc-footnote">书中脚注</p>
+ <div class="content"><p class="paragraph centered" data-pid="12"><dfn splited><span class="word" data-offset="0" data-length="1">甲</span><span class="word" data-offset="1" data-length="1">乙</span><sup><span></span></sup></dfn></p></div>
+ <p>正文<a href="#note" role="doc-noteref"><sup>1</sup></a></p><p id="note" role="doc-footnote">书中脚注</p>
  </div>"""))
  p.goto(counter_url)
  p.add_script_tag(path=str(root/'capture-structure.js'))
@@ -136,7 +141,8 @@ assert.deepEqual(session.pages[0].blocks.filter(b=>b.source.attrs.class==='annot
   .map(b=>b.text),['1','111']);
 R.prepare(session.pages,async saved=>saved.styles).then(prepared=>{
   const result=S.merge(prepared.pages);
-  assert.equal(result.text,'章节\n1902年\n12\n🚀\n111\n正文1\n书中脚注');
+  assert.equal(result.text,'章节\n1902年\n12\n🚀\n111\n甲乙\n正文1\n书中脚注');
+  assert.ok(result.auditEvents.some(e=>e.code==='offline-reader-star-omitted'&&e.count===1));
   assert.equal(result.blocks.find(b=>b.text==='12').kind,'heading');
   assert.equal(result.blocks.find(b=>b.text==='🚀').kind,'paragraph');
   assert.deepEqual(result.auditEvents.filter(e=>e.detail==='douban-annotation-counter')
@@ -147,7 +153,7 @@ R.prepare(session.pages,async saved=>saved.styles).then(prepared=>{
 """,str(counter_book)],input=json.dumps(counters),encoding='utf-8',cwd=root,check=True)
 with ZipFile(counter_book) as archive:
  doc=ElementTree.fromstring(archive.read('OEBPS/chapter-001.xhtml'))
- assert [''.join(p.itertext()) for p in doc.findall('.//x:p',ns)]==['1902年','🚀','111','正文1','书中脚注']
+ assert [''.join(p.itertext()) for p in doc.findall('.//x:p',ns)]==['1902年','🚀','111','甲乙','正文1','书中脚注']
  assert doc.find('.//x:dfn',ns) is None
  heading=doc.find('.//x:h3',ns)
  assert ''.join(heading.itertext())=='12'
@@ -159,4 +165,7 @@ with ZipFile(counter_book) as archive:
  note=doc.find('.//x:aside',ns)
  assert ref.get('href')=='#'+note.get('id')
  assert ref.get('{http://www.idpf.org/2007/ops}type')=='noteref'
+ assert [sup.text for sup in doc.findall('.//x:sup',ns)]==['1']
+ assert set(doc.findall('.//x:p',ns)[3].get('style','').split(';'))=={
+     'font-weight:700','text-align:center','text-indent:0'}
 print('PASS: live Chromium annotation DOM through backup, rebuild, TXT and EPUB with formal footnote')

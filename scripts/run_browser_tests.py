@@ -29,7 +29,7 @@ if missing:
 
 with TemporaryDirectory(prefix='copyfree-suite-') as output:
     env = dict(os.environ, COPYFREE_TEST_ARTIFACTS=output, PYTHONUTF8='1')
-    for filename in ('epub.test.cjs', 'structure.test.cjs', 'titlepage.test.cjs', *order):
+    for filename in ('epub.test.cjs', 'rebuild.test.cjs', 'structure.test.cjs', 'titlepage.test.cjs', *order):
         print(f'\n=== tests/{filename} ===', flush=True)
         executable = 'node' if filename.endswith('.cjs') else sys.executable
         result = subprocess.run([executable, str(root / 'tests' / filename)], cwd=root, env=env)
